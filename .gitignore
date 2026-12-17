@@ -1,0 +1,19 @@
+.env
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.db
+node_modules/
+dist/
+
+# Local editor metadata, environment variants and private exports
+.cph/
+.env.*
+!.env.example
+*.db-*
+*.sqlite*
+*.pem
+*.key
+evaluation.json
+AgentTrace-Band.md

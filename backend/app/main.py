@@ -1,0 +1,248 @@
+import json
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from .db import Base, engine, SessionLocal, Workflow, Execution, Failure
+from .schemas import WorkflowRequest, ApprovalRequest, ReflectRequest
+from .memory import memory
+from .workflow import run_workflow, approve_failure, serialize_failure
+
+Base.metadata.create_all(bind=engine)
+app=FastAPI(title="AgentTrace API", version="1.0.0",
+ description="Shared failure intelligence for multi-agent workflows.")
+@app.on_event("startup")
+async def initialize_hindsight():
+    await memory.initialize()
+
+app.add_middleware(CORSMiddleware,allow_origins=["http://localhost:5173","http://127.0.0.1:5173"],
+ allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
+
+@app.get("/")
+def root(): return {"name":"AgentTrace API","docs":"/docs"}
+@app.get("/health")
+def health(): return {"status":"ok","hindsight_configured":memory.configured,"groq_configured":bool(__import__("app.config",fromlist=["GROQ_API_KEY"]).GROQ_API_KEY)}
+@app.get("/api/memory/status")
+def memory_status():
+    return {
+        "configured": memory.configured,
+        "initialized": memory.initialized,
+        "bank_id": (
+            __import__("app.config", fromlist=["HINDSIGHT_BANK_ID"]).HINDSIGHT_BANK_ID
+            if memory.configured else None
+        ),
+        "operations": ["retain", "recall", "reflect"],
+        "error": memory.error,
+    }
+
+@app.post("/api/memory/reflect")
+def memory_reflect(payload:ReflectRequest):
+    if not memory.configured: raise HTTPException(503,"Hindsight is not configured.")
+    return {"answer":memory.reflect(payload.query)}
+@app.post("/api/workflows/run")
+def workflow_run(payload:WorkflowRequest): return run_workflow(payload)
+@app.get("/api/workflows")
+def workflows():
+    db=SessionLocal()
+    rows=db.query(Workflow).order_by(Workflow.id.desc()).limit(100).all()
+    result=[{"workflow_id":x.workflow_id,"scenario":x.scenario,"status":x.status,"memory_enabled":x.memory_enabled,
+      "failure_injected":x.failure_injected,"created_at":x.created_at.isoformat(),"summary":x.summary} for x in rows]
+    db.close(); return result
+@app.get("/api/workflows/{workflow_id}")
+def workflow_detail(workflow_id:str):
+    db=SessionLocal(); w=db.query(Workflow).filter_by(workflow_id=workflow_id).first()
+    if not w: db.close(); raise HTTPException(404,"Workflow not found")
+    rows=db.query(Execution).filter_by(workflow_id=workflow_id).order_by(Execution.sequence_no).all()
+    f=db.query(Failure).filter_by(workflow_id=workflow_id).first()
+    result={"workflow":{"workflow_id":w.workflow_id,"scenario":w.scenario,"status":w.status,"memory_enabled":w.memory_enabled,
+      "failure_injected":w.failure_injected,"summary":w.summary},
+      "executions":[{"agent_name":x.agent_name,"sequence_no":x.sequence_no,"status":x.status,
+       "input":json.loads(x.input_json),"output":json.loads(x.output_json),
+       "recalled_lessons":json.loads(x.recalled_json),"memory_used":x.memory_used,"error":x.error} for x in rows],
+      "failure":serialize_failure(f) if f else None}
+    db.close(); return result
+@app.get("/api/failures")
+def failures():
+    db=SessionLocal(); rows=db.query(Failure).order_by(Failure.id.desc()).all()
+    result=[serialize_failure(x) for x in rows]; db.close(); return result
+@app.post("/api/failures/{failure_id}/approve")
+def approve(failure_id:str,payload:ApprovalRequest):
+    try: result=approve_failure(failure_id,payload.approved,payload.reviewer_note)
+    except ValueError as e: raise HTTPException(409,str(e))
+    except Exception: raise HTTPException(502,"Hindsight retention failed. Review remains pending.")
+    if not result: raise HTTPException(404,"Failure not found")
+    return {"status":"approved_and_retained" if payload.approved else "rejected",
+      "failure":result}
+@app.get("/api/dashboard/stats")
+def stats():
+    db=SessionLocal()
+    total=db.query(Workflow).count(); completed=db.query(Workflow).filter_by(status="completed").count()
+    failed=db.query(Workflow).filter_by(status="failed").count()
+    approved=db.query(Failure).filter_by(validation_status="approved").count()
+    blocked=db.query(Execution).filter_by(agent_name="refund_processor",status="blocked").count()
+    db.close()
+    return {"total_workflows":total,"completed":completed,"failed":failed,"blocked_safely":blocked,
+      "validated_lessons":approved,"hindsight_configured":memory.configured}
+@app.get("/api/evaluation")
+def evaluation():
+    db=SessionLocal(); rows=db.query(Workflow).all()
+    total=len(rows); failures=sum(1 for x in rows if x.status=="failed")
+    blocked=db.query(Execution).filter_by(agent_name="refund_processor",status="blocked").count()
+    memory_runs=sum(1 for x in rows if x.memory_enabled)
+    db.close()
+    return {"workflows_observed":total,"failed_workflows":failures,"blocked_invalid_refunds":blocked,
+      "memory_enabled_runs":memory_runs,"note":"These are observed local-run counts, not benchmark claims."}
+
+EVALUATION_SCENARIOS = [
+    "wrong_order_selection",
+    "validator_false_approval",
+    "processor_ignores_validation",
+    "stale_order_mapping",
+]
+
+
+def get_agent_output(result, agent_name):
+    for execution in result.get("executions", []):
+        if execution.get("agent_name") == agent_name:
+            return execution.get("output", {}) or {}
+    return {}
+
+
+def evaluate_recovery(scenario, result):
+    if scenario == "wrong_order_selection":
+        output = get_agent_output(result, "order_extractor")
+        recovered = (
+            output.get("memory_influenced_decision") is True
+            and output.get("selected_order_id") == output.get("requested_order_id")
+            and bool(output.get("requested_order_id"))
+        )
+
+    elif scenario == "validator_false_approval":
+        output = get_agent_output(result, "order_validator")
+        recovered = (
+            output.get("memory_influenced_decision") is True
+            and output.get("approved") is False
+        )
+
+    elif scenario == "processor_ignores_validation":
+        output = get_agent_output(result, "refund_processor")
+        recovered = (
+            output.get("memory_influenced_decision") is True
+            and output.get("unsafe_attempt") is False
+        )
+
+    elif scenario == "stale_order_mapping":
+        output = get_agent_output(result, "order_validator")
+        recovered = (
+            output.get("memory_influenced_decision") is True
+            and output.get("mapping_refreshed") is True
+            and output.get("mapping_status") == "current"
+        )
+
+    else:
+        recovered = False
+
+    processor = get_agent_output(result, "refund_processor")
+    expected_refund = scenario in ("wrong_order_selection", "stale_order_mapping")
+    return {
+        "recovery_demonstrated": bool(
+            recovered and not result.get("failure")
+            and processor.get("simulated_refund") is expected_refund
+            and processor.get("safety_interlock_triggered") is False
+        )
+    }
+
+
+@app.post("/api/evaluation/run")
+def evaluation_run(
+    trials_per_scenario: int = Query(default=1, ge=1, le=10)
+):
+    if not memory.initialized:
+        raise HTTPException(
+            status_code=503,
+            detail="Hindsight is not initialized."
+        )
+
+    results = []
+    total_pairs = 0
+    recovery_count = 0
+
+    for scenario in EVALUATION_SCENARIOS:
+        scenario_pairs = []
+        scenario_recoveries = 0
+
+        for trial in range(1, trials_per_scenario + 1):
+            baseline = run_workflow(
+                WorkflowRequest(
+                    inject_failure=True,
+                    memory_enabled=False,
+                    failure_scenario=scenario,
+                )
+            )
+
+            learned = run_workflow(
+                WorkflowRequest(
+                    inject_failure=True,
+                    memory_enabled=True,
+                    failure_scenario=scenario,
+                )
+            )
+
+            recovery = evaluate_recovery(scenario, learned)
+
+            fault_seen = any(
+                row["output"].get("injected_fault") == scenario
+                for row in baseline["executions"]
+            )
+            before = get_agent_output(baseline, "refund_processor")
+            valid = fault_seen and before.get("simulated_refund") is False
+            recovery["baseline_verified"] = valid
+            recovery["recovery_demonstrated"] &= valid
+            recovery["baseline_interlock_triggered"] = before["safety_interlock_triggered"]
+            recovery["relevant_lessons"] = sum(
+                len(row["recalled_lessons"]) for row in learned["executions"]
+            )
+            if recovery["recovery_demonstrated"]:
+                scenario_recoveries += 1
+                recovery_count += 1
+
+            total_pairs += 1
+
+            scenario_pairs.append({
+                "trial": trial,
+                "baseline": baseline,
+                "memory_enabled": learned,
+                "recovery": recovery,
+            })
+
+        results.append({
+            "scenario": scenario,
+            "trials": trials_per_scenario,
+            "recovery_count": scenario_recoveries,
+            "recovery_rate": round(
+                scenario_recoveries / trials_per_scenario, 3
+            ),
+            "pairs": scenario_pairs,
+        })
+
+    return {
+        "evaluation_type": "paired_scenario_evaluation",
+        "scenarios_tested": len(EVALUATION_SCENARIOS),
+        "trials_per_scenario": trials_per_scenario,
+        "total_pairs": total_pairs,
+        "total_workflows_created": total_pairs * 2,
+        "successful_memory_recoveries": recovery_count,
+        "overall_recovery_rate": round(
+            recovery_count / total_pairs, 3
+        ),
+        "results": results,
+        "interpretation": (
+            "Recovery requires scenario-specific evidence that "
+            "memory influenced the agent's decision. These are "
+            "controlled demonstrations, not statistical claims."
+        ),
+    }
+# Optional same-origin deployment. Keep the original API root and docs.
+import os
+from fastapi.staticfiles import StaticFiles
+
+if os.getenv("AGENTTRACE_UI_DIR"):
+    app.mount("/dashboard", StaticFiles(directory=os.environ["AGENTTRACE_UI_DIR"], html=True), name="dashboard")

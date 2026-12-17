@@ -1,0 +1,708 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  Activity,
+  GitBranch,
+  Brain,
+  RefreshCw,
+  Play,
+  ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
+  BarChart3,
+} from "lucide-react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
+import "./style.css";
+const API =
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
+async function req(path, opts = {}) {
+  let r = await fetch(API + path, {
+    headers: { "Content-Type": "application/json" },
+    ...opts,
+  });
+  if (!r.ok) {
+    const error = await r.json().catch(() => null);
+    throw new Error(
+      typeof error?.detail === "string"
+        ? error.detail
+        : "Request failed (" + r.status + ")",
+    );
+  }
+  return r.json();
+}
+const scenarios = [
+  "wrong_order_selection",
+  "validator_false_approval",
+  "processor_ignores_validation",
+  "stale_order_mapping",
+];
+function download(name, content) {
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "text/plain;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function bandReport(report) {
+  return [
+    "# AgentTrace review",
+    "Check the paired traces locally. Flag missing recoveries and distinguish safe blocks from simulated refunds. Leave all retention decisions to the human reviewer.",
+    report.interpretation,
+    ...report.results.flatMap((r) => [
+      "## " + r.scenario,
+      ...r.pairs.map(
+        (p) =>
+          `- ${p.baseline.workflow_id} -> ${p.memory_enabled.workflow_id} | baseline verified ${p.recovery.baseline_verified} | interlock triggered at baseline ${p.recovery.baseline_interlock_triggered} | relevant lessons ${p.recovery.relevant_lessons} | recovered ${p.recovery.recovery_demonstrated} | outcome ${p.memory_enabled.status}`,
+      ),
+    ]),
+  ].join("\n");
+}
+function App() {
+  const [scenario, choose] = useState(scenarios[0]),
+    [trials, T] = useState(1),
+    [report, R] = useState(null);
+  const [query, U] = useState(
+      "Which approved lessons help prevent unsafe refunds?",
+    ),
+    [answer, A] = useState("");
+  async function reflect() {
+    B(true);
+    A("");
+    MSG("Consulting Hindsight...");
+    try {
+      A(
+        (
+          await req("/api/memory/reflect", {
+            method: "POST",
+            body: JSON.stringify({ query }),
+          })
+        ).answer,
+      );
+      MSG("");
+    } catch (e) {
+      MSG(e.message);
+    } finally {
+      B(false);
+    }
+  }
+  function inspect(id) {
+    setPage("Workflow traces");
+    openFlow(id);
+    window.scrollTo(0, 0);
+  }
+  const [page, setPage] = useState("Overview"),
+    [stats, S] = useState({}),
+    [flows, F] = useState([]),
+    [fails, Q] = useState([]),
+    [detail, D] = useState(null),
+    [memory, M] = useState({}),
+    [evaluation, E] = useState({}),
+    [busy, B] = useState(false),
+    [inject, I] = useState(true),
+    [memEnabled, ME] = useState(true),
+    [msg, MSG] = useState("");
+  async function refresh() {
+    try {
+      const [a, b, c, d, e] = await Promise.all([
+        req("/api/dashboard/stats"),
+        req("/api/workflows"),
+        req("/api/failures"),
+        req("/api/memory/status"),
+        req("/api/evaluation"),
+      ]);
+      S(a);
+      F(b);
+      Q(c);
+      M(d);
+      E(e);
+    } catch (x) {
+      MSG("Backend connection error: " + x.message);
+    }
+  }
+  useEffect(() => {
+    refresh();
+  }, []);
+  async function run() {
+    B(true);
+    MSG("Running workflow…");
+    try {
+      let x = await req("/api/workflows/run", {
+        method: "POST",
+        body: JSON.stringify({
+          failure_scenario: scenario,
+          inject_failure: inject,
+          memory_enabled: memEnabled,
+        }),
+      });
+      await refresh();
+      await openFlow(x.workflow_id);
+      setPage("Workflow traces");
+      MSG(x.summary);
+    } catch (x) {
+      MSG(x.message);
+    } finally {
+      B(false);
+    }
+  }
+  async function openFlow(id) {
+    D(null);
+    try {
+      D(await req("/api/workflows/" + id));
+    } catch (x) {
+      MSG(x.message);
+    }
+  }
+  async function approve(id, approved) {
+    const note = window
+      .prompt(
+        approved
+          ? "Why should this lesson be retained?"
+          : "Why reject this lesson?",
+      )
+      ?.trim();
+    if (!note) return;
+    if (note.length < 5 || note.length > 1000) {
+      MSG("Enter 5 to 1000 characters.");
+      return;
+    }
+    B(true);
+    try {
+      await req(`/api/failures/${id}/approve`, {
+        method: "POST",
+        body: JSON.stringify({ approved, reviewer_note: note }),
+      });
+      await refresh();
+      if (detail?.failure?.failure_id === id)
+        await openFlow(detail.workflow.workflow_id);
+      MSG(
+        approved
+          ? "Lesson approved and retained in Hindsight."
+          : "Failure lesson rejected.",
+      );
+    } catch (x) {
+      MSG("Approval failed: " + x.message);
+    } finally {
+      B(false);
+    }
+  }
+  const nav = [
+    ["Overview", Activity],
+    ["Workflow traces", GitBranch],
+    ["Shared memory", Brain],
+    ["Evaluation", BarChart3],
+  ];
+  return (
+    <div className="app">
+      <aside>
+        <div className="brand">
+          <div className="logo">
+            <Brain />
+          </div>
+          <div>
+            <b>AgentTrace</b>
+            <small>FLEET INTELLIGENCE</small>
+          </div>
+        </div>
+        <nav>
+          {nav.map(([n, Icon]) => (
+            <button
+              className={page === n ? "active" : ""}
+              onClick={() => setPage(n)}
+              key={n}
+            >
+              <Icon size={18} />
+              {n}
+            </button>
+          ))}
+        </nav>
+        <div className="foot">
+          <i /> {memory.initialized ? "Hindsight ready" : "Hindsight offline"}
+        </div>
+      </aside>
+      <main>
+        <header>
+          <div>
+            <small>MULTI-AGENT RELIABILITY</small>
+            <h1>{page === "Overview" ? "Failure intelligence" : page}</h1>
+            <p>Trace failures. Preserve lessons. Prevent repetition.</p>
+          </div>
+          <button className="secondary" onClick={refresh}>
+            <RefreshCw size={16} /> Refresh
+          </button>
+        </header>
+        {msg && <div className="notice">{msg}</div>}
+        {page === "Overview" && (
+          <>
+            <section className="stats">
+              {[
+                ["Total workflows", stats.total_workflows, GitBranch],
+                ["Completed", stats.completed, CheckCircle2],
+                ["Blocked safely", stats.blocked_safely, ShieldCheck],
+                ["Validated lessons", stats.validated_lessons, Brain],
+              ].map(([n, v, Icon]) => (
+                <div key={n} className="stat">
+                  <Icon />
+                  <span>{n}</span>
+                  <b>{v ?? 0}</b>
+                </div>
+              ))}
+            </section>
+            <section className="panel run">
+              <div>
+                <small>CONTROLLED DEMONSTRATION</small>
+                <h3>Run refund workflow</h3>
+                <p>
+                  Simulates order extraction, validation and refund processing.
+                  No real payment is made.
+                </p>
+              </div>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={memEnabled}
+                  onChange={(e) => ME(e.target.checked)}
+                />{" "}
+                Shared memory enabled
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={inject}
+                  onChange={(e) => I(e.target.checked)}
+                />{" "}
+                Inject failure
+              </label>
+              <label>
+                Scenario{" "}
+                <select
+                  value={scenario}
+                  onChange={(e) => choose(e.target.value)}
+                >
+                  {scenarios.map((n) => (
+                    <option key={n} value={n}>
+                      {n.replaceAll("_", " ")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="primary" disabled={busy} onClick={run}>
+                <Play size={16} />
+                {busy ? "Running…" : "Run workflow"}
+              </button>
+            </section>
+            <div className="columns">
+              <section className="panel">
+                <h3>Recent workflows</h3>
+                {flows.slice(0, 8).map((x) => (
+                  <button
+                    key={x.workflow_id}
+                    className="listrow"
+                    onClick={() => {
+                      openFlow(x.workflow_id);
+                      setPage("Workflow traces");
+                    }}
+                  >
+                    <div>
+                      <b>{x.workflow_id}</b>
+                      <small>
+                        {x.scenario || "refund_validation"} · memory{" "}
+                        {x.memory_enabled ? "on" : "off"}
+                      </small>
+                    </div>
+                    <em className={x.status}>{x.status}</em>
+                  </button>
+                ))}
+              </section>
+              <section className="panel">
+                <h3>Failure memory queue</h3>
+                {fails.slice(0, 6).map((f) => (
+                  <button
+                    key={f.failure_id}
+                    onClick={() => inspect(f.workflow_id)}
+                    className="listrow"
+                  >
+                    <div>
+                      <b>{f.failure_id}</b>
+                      <small>
+                        {f.origin_agent} · {f.failure_type}
+                      </small>
+                    </div>
+                    <em className={f.validation_status}>
+                      {f.validation_status}
+                    </em>
+                  </button>
+                ))}
+              </section>
+            </div>
+          </>
+        )}
+        {page === "Workflow traces" && (
+          <section className="panel">
+            {detail && (
+              <>
+                <hr />
+                <small>WORKFLOW EXECUTION DETAIL</small>
+                <h2>{detail.workflow.workflow_id}</h2>
+                <p>{detail.workflow.summary}</p>
+                <div className="path">
+                  {detail.executions.map((x) => (
+                    <div key={x.sequence_no} className="agent">
+                      {x.output.injected_fault ? (
+                        <AlertTriangle style={{ color: "#ffc46b" }} />
+                      ) : x.status === "blocked" ? (
+                        <ShieldCheck />
+                      ) : (
+                        <CheckCircle2 />
+                      )}
+                      <b>{x.agent_name.replaceAll("_", " ")}</b>
+                      <small>
+                        {x.memory_used
+                          ? "Decision changed"
+                          : x.recalled_lessons?.length
+                            ? "Recalled only"
+                            : "No relevant recall"}{" "}
+                        · {x.status}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+                <h3>Agent-level evidence</h3>
+                {detail.executions.map((x) => (
+                  <div key={x.sequence_no} className="evidence">
+                    <div className="row">
+                      <b>
+                        {x.sequence_no}. {x.agent_name}
+                      </b>
+                      <em className={x.status}>{x.status}</em>
+                    </div>
+                    {x.error && <p>{x.error}</p>}
+                    <div className="twocol">
+                      <div>
+                        <small>INPUT</small>
+                        <pre>{JSON.stringify(x.input, null, 2)}</pre>
+                      </div>
+                      <div>
+                        <small>OUTPUT</small>
+                        <pre>{JSON.stringify(x.output, null, 2)}</pre>
+                      </div>
+                    </div>
+                    {x.recalled_lessons?.length > 0 && (
+                      <div className="lessons">
+                        <b>
+                          Recalled Hindsight lessons (
+                          {x.recalled_lessons.length})
+                        </b>
+                        {x.recalled_lessons.map((t, i) => (
+                          <p key={i}>{t}</p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+                {detail.failure && (
+                  <div className="failure">
+                    <h3>Linked failure · {detail.failure.failure_id}</h3>
+                    <p>
+                      {detail.failure.groq_used
+                        ? "Groq explanation"
+                        : "Rule-based fallback"}{" "}
+                      / {detail.failure.validation_status} /{" "}
+                      {detail.failure.reviewer_note}
+                    </p>
+                    {detail.failure.validation_status === "pending" && (
+                      <div className="actions">
+                        <button
+                          disabled={busy || !memory.initialized}
+                          className="primary"
+                          onClick={() =>
+                            approve(detail.failure.failure_id, true)
+                          }
+                        >
+                          Approve and retain
+                        </button>
+                        <button
+                          disabled={busy}
+                          className="secondary"
+                          onClick={() =>
+                            approve(detail.failure.failure_id, false)
+                          }
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    )}
+                    <p>
+                      <b>Origin:</b> {detail.failure.origin_agent}
+                    </p>
+                    <p>
+                      <b>Root cause:</b> {detail.failure.root_cause}
+                    </p>
+                    <p>
+                      <b>Evidence:</b> {detail.failure.evidence}
+                    </p>
+                    <p>
+                      <b>Corrective lesson:</b>{" "}
+                      {detail.failure.corrective_lesson}
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+            <h3>Recorded workflow executions</h3>
+            {flows.map((x) => (
+              <button
+                key={x.workflow_id}
+                className="listrow"
+                onClick={() => openFlow(x.workflow_id)}
+              >
+                <div>
+                  <b>{x.workflow_id}</b>
+                  <small>
+                    {x.summary} · {x.created_at}
+                  </small>
+                </div>
+                <em className={x.status}>{x.status}</em>
+              </button>
+            ))}
+          </section>
+        )}
+        {page === "Shared memory" && (
+          <section className="panel">
+            <h3>Hindsight reflection</h3>
+            <p>
+              {memory.bank_id} / {memory.initialized ? "Ready" : "Unavailable"}
+            </p>
+            <textarea
+              aria-label="Reflection question"
+              value={query}
+              maxLength={2000}
+              onChange={(e) => U(e.target.value)}
+            />
+            <button
+              className="primary"
+              disabled={busy || !memory.initialized || query.trim().length < 5}
+              onClick={reflect}
+            >
+              Reflect
+            </button>
+            {answer && <pre>{answer}</pre>}
+            <hr />
+            <h3>Failure review and retained lessons</h3>
+            <p>Only approved lessons are retained in Hindsight.</p>
+            {fails.map((f) => (
+              <div key={f.failure_id} className="failure">
+                <button
+                  className="secondary"
+                  onClick={() => inspect(f.workflow_id)}
+                >
+                  Trace {f.workflow_id}
+                </button>
+                <div className="row">
+                  <b>{f.failure_id}</b>
+                  <em className={f.validation_status}>{f.validation_status}</em>
+                </div>
+                <p>
+                  <b>Origin:</b> {f.origin_agent} · <b>Contributors:</b>{" "}
+                  {f.contributing_agents.join(", ")}
+                </p>
+                <p>
+                  <b>Root cause:</b> {f.root_cause}
+                </p>
+                <p>
+                  <b>Lesson:</b> {f.corrective_lesson}
+                </p>
+                <small>
+                  Confidence estimate: {(f.confidence * 100).toFixed(0)}% ·
+                  Hindsight retained: {String(f.hindsight_retained)} · Groq
+                  investigator: {f.groq_used ? "used" : "fallback"}
+                </small>
+                {f.validation_status === "pending" && (
+                  <div className="actions">
+                    <button
+                      className="primary"
+                      disabled={busy || !memory.initialized}
+                      onClick={() => approve(f.failure_id, true)}
+                    >
+                      Approve & retain in Hindsight
+                    </button>
+                    <button
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => approve(f.failure_id, false)}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </section>
+        )}
+        {page === "Evaluation" && (
+          <section className="panel">
+            <h3>Observed local evaluation</h3>
+            <p>
+              These are counts from your local database, not benchmark claims.
+            </p>
+            <div className="stats">
+              {[
+                ["Workflows observed", evaluation.workflows_observed],
+                ["Failed workflows", evaluation.failed_workflows],
+                ["Processor blocks", evaluation.blocked_invalid_refunds],
+                ["Memory-enabled runs", evaluation.memory_enabled_runs],
+              ].map(([n, v]) => (
+                <div key={n} className="stat">
+                  <span>{n}</span>
+                  <b>{v || 0}</b>
+                </div>
+              ))}
+            </div>
+            <label>
+              Trials per scenario{" "}
+              <select
+                disabled={busy}
+                value={trials}
+                onChange={(e) => T(Number(e.target.value))}
+              >
+                {Array.from({ length: 10 }, (_, i) => (
+                  <option key={i}>{i + 1}</option>
+                ))}
+              </select>
+            </label>
+            <p>
+              Creates {8 * trials} workflows and adds failures to the review
+              queue. {memory.initialized ? "" : "Hindsight must be ready."}
+            </p>
+            <button
+              className="primary"
+              onClick={async () => {
+                B(true);
+                MSG("Running paired trials...");
+                try {
+                  let x = await req(
+                    "/api/evaluation/run?trials_per_scenario=" + trials,
+                    { method: "POST" },
+                  );
+                  R(x);
+                  MSG(
+                    "Paired evaluation completed. Review the latest workflow traces.",
+                  );
+                  await refresh();
+                } catch (e) {
+                  MSG(e.message);
+                } finally {
+                  B(false);
+                }
+              }}
+              disabled={busy || !memory.initialized}
+            >
+              Run paired evaluation
+            </button>
+            {report && (
+              <>
+                <h2>
+                  Last completed evaluation /{" "}
+                  {report.successful_memory_recoveries} of {report.total_pairs}{" "}
+                  recovered
+                </h2>
+                <p>{report.interpretation}</p>
+                <div className="actions">
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      download(
+                        "evaluation.json",
+                        JSON.stringify(report, null, 2),
+                      )
+                    }
+                  >
+                    Save full evidence (private)
+                  </button>
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      download("AgentTrace-Band.md", bandReport(report))
+                    }
+                  >
+                    Export Band review
+                  </button>
+                </div>
+                {report.results.map((r) => (
+                  <details className="evidence" key={r.scenario}>
+                    <summary>
+                      {r.scenario.replaceAll("_", " ")} / {r.recovery_count} of{" "}
+                      {r.trials} recovered ({Math.round(r.recovery_rate * 100)}
+                      %)
+                    </summary>
+                    {r.pairs.map((p) => (
+                      <div key={p.trial}>
+                        <p>
+                          Trial {p.trial} /{" "}
+                          {p.recovery.baseline_verified
+                            ? "Baseline verified"
+                            : "Invalid baseline"}{" "}
+                          / {p.recovery.relevant_lessons} relevant lessons /{" "}
+                          {p.recovery.recovery_demonstrated
+                            ? "Recovered"
+                            : "Recovery unproven"}
+                        </p>
+                        <div className="actions">
+                          {["baseline", "memory_enabled"].map((k) => (
+                            <button
+                              key={k}
+                              className="secondary"
+                              onClick={() => inspect(p[k].workflow_id)}
+                            >
+                              {k.replaceAll("_", " ")} / {p[k].workflow_id} /{" "}
+                              {p[k].status}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </details>
+                ))}
+              </>
+            )}
+            <div className="chart">
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart
+                  data={[
+                    {
+                      name: "Observed",
+                      workflows: evaluation.workflows_observed || 0,
+                      blocked: evaluation.blocked_invalid_refunds || 0,
+                    },
+                  ]}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#26364a" />
+                  <XAxis dataKey="name" />
+                  <YAxis />
+                  <Tooltip />
+                  <Bar dataKey="workflows" fill="#438be8" />
+                  <Bar dataKey="blocked" fill="#36b98b" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </section>
+        )}
+        <footer>
+          AgentTrace · Shared failure intelligence powered by Hindsight
+        </footer>
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);
