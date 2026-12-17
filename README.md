@@ -158,3 +158,9 @@ flowchart TD
 
 ### Windows handoff
 Run `.\OPEN_BAND.ps1 -Report "$HOME\Downloads\AgentTrace-Band.md"` from the project root to launch Band Desktop and select the exported report in Explorer. If the Start menu entry is missing or ambiguous, add `-BandPath` with the full path to your installed Band executable. The script leaves room selection and sending to you.
+
+### Reviewer access on Render
+
+Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. Other routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
+
+Only trusted reviewers should have this password. It grants full review and cloud API usage. Verify anonymous access returns 401 before adding provider secrets. Use the same origin for the UI and API, and send Content-Type application/json for all POST requests, including evaluation. Local development remains unchanged when AGENTTRACE_PASSWORD and RENDER are unset. A free instance has temporary SQLite storage and a redeploy can clear its hosted records.

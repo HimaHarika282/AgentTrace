@@ -1,4 +1,9 @@
 import json
+import os
+import secrets
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.security import HTTPBasic
+from fastapi.staticfiles import StaticFiles
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from .db import Base, engine, SessionLocal, Workflow, Execution, Failure
@@ -9,15 +14,63 @@ from .workflow import run_workflow, approve_failure, serialize_failure
 Base.metadata.create_all(bind=engine)
 app=FastAPI(title="AgentTrace API", version="1.0.0",
  description="Shared failure intelligence for multi-agent workflows.")
+
+basic = HTTPBasic(auto_error=False)
+
+
+def protected():
+    return os.getenv("RENDER") == "true" or "AGENTTRACE_PASSWORD" in os.environ
+
+
+@app.middleware("http")
+async def reviewer_access(request, call_next):
+    if not protected() or (request.url.path == "/health" and request.method == "GET"):
+        return await call_next(request)
+
+    headers = {"Cache-Control": "no-store"}
+    password = os.getenv("AGENTTRACE_PASSWORD", "")
+    if len(password.strip()) < 16:
+        return JSONResponse({"detail": "Reviewer access awaits configuration."}, 503, headers)
+
+    try:
+        credentials = await basic(request)
+    except (HTTPException, ValueError):
+        credentials = None
+    if not credentials or not (
+        secrets.compare_digest(credentials.username.encode(), b"reviewer")
+        and secrets.compare_digest(credentials.password.encode(), password.encode())
+    ):
+        headers["WWW-Authenticate"] = 'Basic realm="AgentTrace"'
+        return JSONResponse({"detail": "Reviewer sign-in required."}, 401, headers)
+
+    # Browsers automatically reuse Basic credentials. Reject cross-site writes,
+    # including form submissions and bodyless evaluation requests.
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if (request.headers.get("sec-fetch-site") == "cross-site"
+                or (origin and origin != "https://" + request.headers["host"]
+                    and (os.getenv("RENDER") == "true" or origin != str(request.base_url).rstrip("/")))
+                or request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"):
+            return JSONResponse({"detail": "Use same-origin JSON requests."}, 403, headers)
+
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.on_event("startup")
 async def initialize_hindsight():
-    await memory.initialize()
+    if not protected() or len(os.getenv("AGENTTRACE_PASSWORD", "").strip()) >= 16:
+        await memory.initialize()
 
 app.add_middleware(CORSMiddleware,allow_origins=["http://localhost:5173","http://127.0.0.1:5173"],
  allow_credentials=True,allow_methods=["*"],allow_headers=["*"])
 
 @app.get("/")
-def root(): return {"name":"AgentTrace API","docs":"/docs"}
+def root():
+    if protected() and os.getenv("AGENTTRACE_UI_DIR"):
+        return RedirectResponse("/dashboard/")
+    return {"name":"AgentTrace API","docs":"/docs"}
 @app.get("/health")
 def health(): return {"status":"ok","hindsight_configured":memory.configured,"groq_configured":bool(__import__("app.config",fromlist=["GROQ_API_KEY"]).GROQ_API_KEY)}
 @app.get("/api/memory/status")
@@ -241,8 +294,5 @@ def evaluation_run(
         ),
     }
 # Optional same-origin deployment. Keep the original API root and docs.
-import os
-from fastapi.staticfiles import StaticFiles
-
 if os.getenv("AGENTTRACE_UI_DIR"):
     app.mount("/dashboard", StaticFiles(directory=os.environ["AGENTTRACE_UI_DIR"], html=True), name="dashboard")
