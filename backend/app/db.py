@@ -2,8 +2,20 @@ from sqlalchemy import create_engine, Column, Integer, String, Boolean, Text, Fl
 from sqlalchemy.orm import declarative_base, sessionmaker
 from datetime import datetime, timezone
 from .config import DATABASE_URL
-connect_args={"check_same_thread":False} if DATABASE_URL.startswith("sqlite") else {}
-engine=create_engine(DATABASE_URL, connect_args=connect_args, future=True)
+from sqlalchemy.engine import make_url
+
+
+def database_engine(url):
+    parsed = make_url(url)
+    if parsed.drivername in ("postgres", "postgresql", "postgresql+psycopg"):
+        parsed = parsed.set(drivername="postgresql+psycopg")
+        return create_engine(parsed, pool_pre_ping=True, pool_size=3, max_overflow=2,
+                             connect_args={"connect_timeout": 15}, hide_parameters=True)
+    args = {"check_same_thread": False} if parsed.drivername.startswith("sqlite") else {}
+    return create_engine(parsed, connect_args=args, future=True)
+
+
+engine = database_engine(DATABASE_URL)
 SessionLocal=sessionmaker(bind=engine, autoflush=False, autocommit=False)
 Base=declarative_base()
 
