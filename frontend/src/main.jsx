@@ -13,6 +13,7 @@ import {
   BarChart3,
 } from "lucide-react";
 import {
+  Legend,
   BarChart,
   Bar,
   XAxis,
@@ -287,7 +288,11 @@ function App() {
                 ["Total workflows", stats.total_workflows, GitBranch],
                 ["Completed", stats.completed, CheckCircle2],
                 ["Blocked safely", stats.blocked_safely, ShieldCheck],
-                ["Validated lessons", stats.validated_lessons, Brain],
+                ["Failed", stats.failed, AlertTriangle],
+                ...(stats.running
+                  ? [["Running", stats.running, Activity]]
+                  : []),
+                ...(stats.other ? [["Other", stats.other, Activity]] : []),
               ].map(([n, v, Icon]) => (
                 <div key={n} className="stat">
                   <Icon />
@@ -296,6 +301,12 @@ function App() {
                 </div>
               ))}
             </section>
+            <div className="notice row">
+              <span>Validated lessons: {stats.validated_lessons ?? 0}</span>
+              <a style={{ color: "#98cbff" }} href={API + "/api/history-check"}>
+                Download workflow inventory (private)
+              </a>
+            </div>
             {catalog && <Picker data={catalog} set={K} ticket={ticket} />}
             <section className="panel run">
               <div>
@@ -573,9 +584,10 @@ function App() {
         )}
         {page === "Evaluation" && (
           <section className="panel">
-            <h3>Observed local evaluation</h3>
+            <h3>All workflow activity</h3>
             <p>
-              These are counts from your local database, not benchmark claims.
+              Processor blocks include both failed workflows and safe stops.
+              Memory-enabled runs can have any outcome.
             </p>
             <div className="stats">
               {[
@@ -755,7 +767,7 @@ function App() {
                 <BarChart
                   data={[
                     {
-                      name: "Observed",
+                      name: "All runs",
                       workflows: evaluation.workflows_observed || 0,
                       blocked: evaluation.blocked_invalid_refunds || 0,
                     },
@@ -765,8 +777,13 @@ function App() {
                   <XAxis dataKey="name" />
                   <YAxis />
                   <Tooltip />
-                  <Bar dataKey="workflows" fill="#438be8" />
-                  <Bar dataKey="blocked" fill="#36b98b" />
+                  <Legend />
+                  <Bar name="Workflows" dataKey="workflows" fill="#438be8" />
+                  <Bar
+                    name="Processor blocks"
+                    dataKey="blocked"
+                    fill="#36b98b"
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>

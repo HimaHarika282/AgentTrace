@@ -3,6 +3,7 @@ import os
 import secrets
 import re
 from collections import Counter, defaultdict
+from sqlalchemy import func
 from .db import EvaluationReport
 from .catalog import CUSTOMERS, ORDERS
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -138,14 +139,33 @@ def approve(failure_id:str,payload:ApprovalRequest):
       "failure":result}
 @app.get("/api/dashboard/stats")
 def stats():
-    db=SessionLocal()
-    total=db.query(Workflow).count(); completed=db.query(Workflow).filter_by(status="completed").count()
-    failed=db.query(Workflow).filter_by(status="failed").count()
-    approved=db.query(Failure).filter_by(validation_status="approved").count()
-    blocked=db.query(Execution).filter_by(agent_name="refund_processor",status="blocked").count()
-    db.close()
-    return {"total_workflows":total,"completed":completed,"failed":failed,"blocked_safely":blocked,
-      "validated_lessons":approved,"hindsight_configured":memory.configured}
+    with SessionLocal() as db:
+        counts = Counter(dict(db.query(Workflow.status, func.count(Workflow.id))
+                              .group_by(Workflow.status).all()))
+        approved = db.query(Failure).filter_by(validation_status="approved").count()
+    known = {"completed", "failed", "blocked_safely", "running"}
+    return {
+        "total_workflows": sum(counts.values()),
+        **{status: counts[status] for status in known},
+        "other": sum(n for status, n in counts.items() if status not in known),
+        "validated_lessons": approved,
+        "hindsight_configured": memory.configured,
+    }
+
+
+@app.get("/api/history-check")
+def history_check():
+    # Minimal reviewer-only inventory, including workflows outside the latest 100.
+    with SessionLocal() as db:
+        rows = db.query(Workflow.workflow_id, Workflow.status, func.count(Execution.id)).outerjoin(
+            Execution, Execution.workflow_id == Workflow.workflow_id
+        ).group_by(Workflow.workflow_id, Workflow.status).order_by(Workflow.workflow_id).all()
+    return JSONResponse(
+        [{"workflow_id": wid, "status": status, "steps": steps} for wid, status, steps in rows],
+        headers={"Content-Disposition": 'attachment; filename="agenttrace-history.json"'},
+    )
+
+
 @app.get("/api/evaluation")
 def evaluation():
     db=SessionLocal(); rows=db.query(Workflow).all()
@@ -154,7 +174,7 @@ def evaluation():
     memory_runs=sum(1 for x in rows if x.memory_enabled)
     db.close()
     return {"workflows_observed":total,"failed_workflows":failures,"blocked_invalid_refunds":blocked,
-      "memory_enabled_runs":memory_runs,"note":"These are observed local-run counts, not benchmark claims."}
+      "memory_enabled_runs":memory_runs,"note":"Processor blocks include failed workflows and safe stops across the connected database."}
 
 EVALUATION_SCENARIOS = [
     "wrong_order_selection",

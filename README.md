@@ -1,8 +1,18 @@
-# AgentTrace — Final Hackathon Submission Candidate
+# AgentTrace | Shared failure memory for refund workflows
 
 **Agents that learn from each other's failures.** AgentTrace records multi-agent execution traces, investigates failure propagation with Groq, requires human validation, retains approved lessons in Hindsight, and retrieves those lessons before later agents act.
 
-> This is a runnable submission candidate, not a claim of production readiness. The refund processor is simulated; it never contacts a payment provider. Verify live Groq/Hindsight credentials and deploy/test on your own accounts before submitting.
+[Try the public replay](https://agenttrace-lya9.onrender.com/demo/) | [Reviewer dashboard](https://agenttrace-lya9.onrender.com/dashboard/)
+
+Two refunds can both be stopped for different reasons. In one trace, an independent safety check catches an unsafe attempt. In the next, a processor recalls an approved lesson and honors the rejection itself. AgentTrace shows which decision changed. All payments are simulated.
+
+### Reading the dashboard
+
+Overview groups each workflow once by its stored status. Completed, Blocked safely and Failed sum to the total when all runs have finished with a recognized outcome. Running and Other appear when needed. Validated lessons count approved review records separately. A pending review can belong to a finished workflow.
+
+Evaluation shows processor blocks across the entire database. A failed workflow can include a blocked processor step. The recovery percentage belongs to the selected paired report. In one hosted standard evaluation, report #3 recovered all four controlled cases across eight simulations. This small test does not measure accuracy on unseen orders.
+
+To check historical runs, choose **Download workflow inventory (private)** on Overview. It includes every workflow ID, status and recorded step count, even beyond the latest 100 shown in the workflow list. A finished three-agent run normally has three steps. Compare the inventory with a trusted earlier export and keep both private.
 
 ## What is implemented
 - Three-stage refund workflow: Order Extractor → Order Validator → Refund Processor.
@@ -11,12 +21,12 @@
 - Safety gates: exact order-ID match, ownership match, approval required before simulated processing.
 - Trace-based attribution with Groq explanations when `GROQ_API_KEY` is configured; transparent rule-based fallback for offline demos.
 - Human approval before retaining a failure lesson in Hindsight.
-- SQLite execution history, review decisions and per-trial workflow records. Download the aggregate evaluation before reloading.
+- Persistent workflows, review decisions and evaluation reports in PostgreSQL (Neon on Render) or local SQLite.
 - Dashboard, workflow trace/evidence view, shared memory view and evaluation view.
 - Tests using temporary SQLite storage for safety invariants and baseline-vs-memory behavior.
 
 ## Stack
-Python 3.11+, FastAPI, SQLite, React/Vite, Groq Python SDK, Hindsight Python SDK (`hindsight-client`).
+Python 3.11+, FastAPI, SQLAlchemy, PostgreSQL or SQLite, React/Vite, Groq Python SDK, Hindsight Python SDK (`hindsight-client`).
 
 ## 1. Requirements
 - Windows 10/11, Python 3.11, Node.js 20 LTS (or newer supported LTS), npm.
@@ -46,7 +56,7 @@ HINDSIGHT_BASE_URL=https://api.hindsight.vectorize.io
 HINDSIGHT_BANK_ID=agenttrace-fleet
 DATABASE_URL=sqlite:///./agenttrace.db
 ```
-Do not commit `.env`. If your Hindsight Cloud dashboard gives you a different base URL, use the exact URL displayed in its connection instructions. The SDK supports `Hindsight(base_url=..., api_key=...)`, `create_bank`, `retain`, `recall`, and `reflect`.
+Do not commit `.env`. If your Hindsight Cloud dashboard gives you a different base URL, use the exact URL displayed in its connection instructions. Use an existing Hindsight bank. Startup checks retrieval with a read-only query. The application runs SDK calls on the server event loop and flags retrieval errors in new evaluation traces.
 
 Run:
 ```powershell
@@ -84,6 +94,10 @@ The tests do not require API credentials. Hindsight/Groq integration is tested m
 ## 6. API
 - `GET /health`
 - `GET /api/dashboard/stats`
+- `GET /api/catalog`
+- `GET /api/history-check` (private inventory download)
+- `GET /api/memory/analytics`
+- `GET /api/evaluation/history` and `GET /api/evaluation/history/{report_id}`
 - `GET /api/workflows`
 - `GET /api/workflows/{workflow_id}`
 - `POST /api/workflows/run`
@@ -117,9 +131,9 @@ $env:AGENTTRACE_UI_DIR = (Resolve-Path ../frontend/dist).Path
 
 Open /dashboard/ on port 8000. Check /health, /api/memory/status and the history counts before running a demo. The API root and /docs remain available.
 
-Alternatively build from the root using `docker build -t agenttrace .`. Supply cloud settings through runtime secrets and mount a persistent volume at /data writable by UID 10001. Use the same bank ID. The image excludes databases and environment files. To carry over history, provision a consistent SQLite backup as /data/agenttrace.db before first launch. An empty volume starts separate history. Keep the container database URL set to sqlite:////data/agenttrace.db. Use one replica, port 8000, and allow time for sequential cloud calls.
+Build the combined image with `docker build -t agenttrace .`. Serve it on port 8000. Set provider credentials and the reviewer password as runtime secrets. For persistent hosted storage, set `DATABASE_URL` to the existing PostgreSQL connection string with TLS enabled. Use the same database branch and Hindsight bank across releases. Changing the connection does not copy existing data.
 
-Restrict access to trusted reviewers behind authenticated HTTPS before exposing the dashboard or API. There is no built-in user authentication. Public access would allow others to review failures, read evidence and consume cloud quota. Test the health endpoint, assets, review permissions and storage persistence after restart.
+For local Docker with SQLite, keep `sqlite:////data/agenttrace.db`, use one replica and mount a persistent volume writable by UID 10001 at /data. An empty volume starts separate history. The image excludes databases and environment files.
 
 ## 7. Judging and honesty checklist
 - [ ] Hindsight Cloud connection works with your key.
@@ -140,7 +154,7 @@ flowchart TD
   ORCH --> EX[Order extractor]
   EX --> VA[Order validator]
   VA --> RP[Simulated refund processor]
-  ORCH --> TRACE[SQLite execution trace]
+  ORCH --> TRACE[SQL workflow ledger]
   TRACE --> INV[Groq failure investigator]
   INV --> HUMAN[Human approval]
   HUMAN -->|approved lesson| H[Hindsight retain]
@@ -153,7 +167,7 @@ flowchart TD
 - The refund domain is a controlled demonstration, not a real commerce integration.
 - Failure injection is intentionally deterministic for reproducibility. An additional dynamic validation path is included for malformed/mismatched request data.
 - Groq output is an investigative hypothesis, not ground truth; the reviewer must verify it against trace evidence.
-- Hindsight is persistent semantic memory; SQLite remains the source of truth for exact event records and metrics.
+- Hindsight provides semantic memory. The configured SQL database holds the exact event records and metrics.
 - A local run is not a deployed live demo. Deploy and test separately before submission.
 
 ### Windows handoff
@@ -161,7 +175,7 @@ Run `.\OPEN_BAND.ps1 -Report "$HOME\Downloads\AgentTrace-Band.md"` from the proj
 
 ### Reviewer access on Render
 
-Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. Other routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
+Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. The replay and its assets are public. Reviewer routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
 
 Only trusted reviewers should have this password. It grants full review and cloud API usage. Verify anonymous access returns 401 before adding provider secrets. Use the same origin for the UI and API, and send Content-Type application/json for all POST requests, including evaluation. Local development remains unchanged when AGENTTRACE_PASSWORD and RENDER are unset. A free instance has temporary SQLite storage and a redeploy can clear its hosted records.
 
