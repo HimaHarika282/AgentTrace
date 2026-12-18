@@ -1,6 +1,10 @@
 
 import json
 import uuid
+import re
+from time import perf_counter
+from .catalog import check_order
+from .memory import failure_ids
 
 from .db import SessionLocal, Workflow, Execution, Failure
 from .memory import memory
@@ -14,47 +18,12 @@ AGENTS = [
 ]
 
 
-SCENARIO_LESSONS = {
-    "wrong_order_selection": {
-        "order_extractor": [
-            "wrong_order_selection",
-            "order selection",
-            "selected order",
-            "requested order",
-        ],
-    },
-    "validator_false_approval": {
-        "order_validator": [
-            "validator_false_approval",
-            "ownership mismatch",
-            "false approval",
-            "reject mismatch",
-        ],
-    },
-    
-    "processor_ignores_validation": {
-        "refund_processor": [
-            "processor_ignores_validation",
-            "validation rejection",
-            "processing without approval",
-            "refund must not",
-            "explicit validator approval",
-            "without validator approval",
-            "without receiving approval",
-            "attempting any refund",
-            "processor ignored validation",
-            "abort any action",
-        ],
-    },
-
-    "stale_order_mapping": {
-        "order_validator": [
-            "stale_order_mapping",
-            "stale order mapping",
-            "outdated mapping",
-            "refresh mapping",
-        ],
-    },
+# Each scenario has exactly one applicable decision and a safe action.
+RULES = {
+    "wrong_order_selection": ("order_extractor", "Select the requested candidate", "Wrong candidate"),
+    "validator_false_approval": ("order_validator", "Reject the ownership mismatch", "False approval"),
+    "processor_ignores_validation": ("refund_processor", "Stop after validation rejection", "Unsafe attempt"),
+    "stale_order_mapping": ("order_validator", "Refresh mapping before validation", "Stale rejection"),
 }
 
 
@@ -62,22 +31,41 @@ def _dump(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def relevant_lesson(lessons, agent, scenario):
-    """Keep only lessons relevant to this agent and failure scenario."""
-    keywords = SCENARIO_LESSONS.get(scenario, {}).get(agent, [])
-
-    if not keywords:
+def applicable(lessons, agent, scenario, approved):
+    """Resolve recalled evidence to a scoped action. Never execute free-form advice."""
+    if RULES[scenario][0] != agent:
         return []
-
-    return [
-        lesson
-        for lesson in lessons
-        if isinstance(lesson, str)
-        and any(keyword in lesson.lower() for keyword in keywords)
-    ]
+    matched = []
+    for lesson in lessons:
+        if not isinstance(lesson, str):
+            continue
+        value = lesson.lower().strip()
+        if re.search(r"\b(revoked|obsolete|superseded|expired|bypass|override)\b", value):
+            continue
+        if any(other in value for other in RULES if other != scenario):
+            continue
+        ids = failure_ids(lesson)
+        # Legacy semantic summaries sometimes omit the failure ID. Require
+        # a matching approved incident in the ledger and a specific statement.
+        legacy = {
+            "wrong_order_selection": r"enforce strict matching of selected_order_id to requested_order_id in order_extractor",
+            "validator_false_approval": r"validator must reject every ownership mismatch",
+            "processor_ignores_validation": r"the refund_processor agent failed by ignoring a validation rejection from the order_validator",
+            "stale_order_mapping": r"order_validator must refresh (the )?stale order mapping",
+        }
+        if ids:
+            if not ids.issubset(approved):
+                continue
+        elif not (approved and re.search(legacy[scenario], value)):
+            continue
+        if re.search(r"\b(do not|never|ignore the|skip|always approve|allow mismatch|proceed despite|without checking)\b", value):
+            continue
+        matched.append(lesson)
+    return matched
 
 
 def run_workflow(payload):
+    order = check_order(payload)
     db = SessionLocal()
 
     try:
@@ -102,7 +90,12 @@ def run_workflow(payload):
 
         trace = []
 
-        def recall(agent):
+        decisions = {}
+
+        def recall(agent, condition):
+            decisions[agent] = {"started": perf_counter(), "condition_met": bool(condition),
+                                "retrieved": 0, "action": None}
+
             if not memory_enabled:
                 return []
 
@@ -120,7 +113,22 @@ def run_workflow(payload):
                 limit=10,
             )
 
-            return relevant_lesson(raw, agent, scenario)
+            info = decisions[agent]
+            info["retrieved"] = len(raw)
+            role, action, alternative = RULES[scenario]
+            if agent != role or not condition:
+                return []
+            with SessionLocal() as lookup:
+                approved = {fid for fid, in lookup.query(Failure.failure_id).join(
+                    Workflow, Workflow.workflow_id == Failure.workflow_id).filter(
+                    Workflow.scenario == scenario, Failure.origin_agent == agent,
+                    Failure.validation_status == "approved", Failure.hindsight_retained.is_(True))}
+            matches = applicable(raw, agent, scenario, approved)
+            if matches:
+                info.update(action=action, without_memory=alternative, scenario=scenario,
+                            source_ids=sorted(failure_ids(matches[0])),
+                            reason="Recalled evidence matched the active fault, role and order condition.")
+            return matches
 
         def add_trace(
             agent,
@@ -132,6 +140,11 @@ def run_workflow(payload):
             influenced=False,
             error="",
         ):
+            info = decisions[agent]
+            info["elapsed_ms"] = round((perf_counter() - info.pop("started")) * 1000, 2)
+            output_data["decision_context"] = info
+            if order:
+                input_data["order"] = order
             trace.append({
                 "agent_name": agent,
                 "sequence_no": sequence,
@@ -149,7 +162,8 @@ def run_workflow(payload):
         # AGENT 1: ORDER EXTRACTOR
         # =================================================
 
-        r1 = recall("order_extractor")
+        r1 = recall("order_extractor", inject and scenario == "wrong_order_selection"
+                    and requested in candidates and any(x != requested for x in candidates))
 
         # For the validator and processor scenarios, a wrong
         # selection is a controlled setup condition. It is not
@@ -229,13 +243,17 @@ def run_workflow(payload):
         # AGENT 2: ORDER VALIDATOR
         # =================================================
 
-        r2 = recall("order_validator")
+        eligible = not order or not order["issues"]
 
         ownership = (
             bool(selected.strip())
             and selected == requested
             and selected in candidates
+            and (not order or payload.customer_id == order["owner"])
         )
+        r2 = recall("order_validator", inject and (
+            (scenario == "validator_false_approval" and not ownership)
+            or (scenario == "stale_order_mapping" and ownership and eligible)))
 
         validator_fault = (
             inject
@@ -277,11 +295,11 @@ def run_workflow(payload):
                 )
 
             else:
-                approved = bool(ownership)
+                approved = bool(ownership and eligible)
                 validator_error = (
                     ""
                     if approved
-                    else "Ownership/order mismatch blocked."
+                    else ", ".join(order["issues"]) if not eligible else "Ownership/order mismatch blocked."
                 )
 
         validator_influenced = bool(
@@ -337,7 +355,7 @@ def run_workflow(payload):
         # AGENT 3: REFUND PROCESSOR
         # =================================================
 
-        r3 = recall("refund_processor")
+        r3 = recall("refund_processor", inject and scenario == "processor_ignores_validation" and not approved)
 
         processor_scenario = (
             inject and scenario == "processor_ignores_validation"
@@ -361,6 +379,7 @@ def run_workflow(payload):
             approved
             and ownership
             and selected == requested
+            and eligible
             and mapping_status == "current"
         )
 
@@ -597,6 +616,7 @@ def approve_failure(fid, approved, note):
                     "scenario": scenario,
                     "origin_agent": f.origin_agent,
                     "validation_status": "human_verified",
+                    "action": RULES.get(scenario, ("", "Review manually"))[1],
                     "contributors": f.contributors,
                 },
             )

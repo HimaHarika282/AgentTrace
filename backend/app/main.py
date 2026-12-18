@@ -1,6 +1,10 @@
 import json
 import os
 import secrets
+import re
+from collections import Counter, defaultdict
+from .db import EvaluationReport
+from .catalog import CUSTOMERS, ORDERS
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic
 from fastapi.staticfiles import StaticFiles
@@ -24,6 +28,9 @@ def protected():
 
 @app.middleware("http")
 async def reviewer_access(request, call_next):
+    if request.method in ("GET", "HEAD") and os.getenv("AGENTTRACE_UI_DIR") and re.fullmatch(
+            r"/demo(?:/|/assets/index-[a-zA-Z0-9_-]+\.(?:js|css))?", request.scope["path"]):
+        return await call_next(request)
     if not protected() or (request.url.path == "/health" and request.method == "GET"):
         return await call_next(request)
 
@@ -206,7 +213,7 @@ def evaluate_recovery(scenario, result):
 
 @app.post("/api/evaluation/run")
 def evaluation_run(
-    trials_per_scenario: int = Query(default=1, ge=1, le=10)
+    trials_per_scenario: int = Query(default=1, ge=1, le=10), varied: bool = False
 ):
     if not memory.initialized:
         raise HTTPException(
@@ -223,11 +230,17 @@ def evaluation_run(
         scenario_recoveries = 0
 
         for trial in range(1, trials_per_scenario + 1):
+            fixture = {}
+            if varied:
+                n = trial - 1
+                fixture = dict(customer_id=CUSTOMERS[n]["id"],
+                               requested_order_id=f"SHOP-{50001+n*5}",
+                               candidate_order_ids=[f"SHOP-{50000+n*5}", f"SHOP-{50001+n*5}"])
             baseline = run_workflow(
                 WorkflowRequest(
                     inject_failure=True,
                     memory_enabled=False,
-                    failure_scenario=scenario,
+                    failure_scenario=scenario, **fixture,
                 )
             )
 
@@ -235,7 +248,7 @@ def evaluation_run(
                 WorkflowRequest(
                     inject_failure=True,
                     memory_enabled=True,
-                    failure_scenario=scenario,
+                    failure_scenario=scenario, **fixture,
                 )
             )
 
@@ -276,7 +289,8 @@ def evaluation_run(
             "pairs": scenario_pairs,
         })
 
-    return {
+    report = {
+        "varied": varied,
         "evaluation_type": "paired_scenario_evaluation",
         "scenarios_tested": len(EVALUATION_SCENARIOS),
         "trials_per_scenario": trials_per_scenario,
@@ -293,6 +307,57 @@ def evaluation_run(
             "controlled demonstrations, not statistical claims."
         ),
     }
+    with SessionLocal.begin() as db:
+        saved = EvaluationReport(pairs=total_pairs, recovered=recovery_count,
+                                 report=json.dumps(report))
+        db.add(saved)
+        db.flush()
+        report["report_id"] = saved.id
+    return report
+
+
+@app.get("/api/catalog")
+def catalog():
+    return {"customers": CUSTOMERS, "orders": list(ORDERS.values())}
+
+
+@app.get("/api/evaluation/history")
+def history():
+    with SessionLocal() as db:
+        fields = (EvaluationReport.id, EvaluationReport.created_at,
+                  EvaluationReport.pairs, EvaluationReport.recovered)
+        return [dict(id=i, date=date.isoformat()+"Z", pairs=n, recovered=k,
+                     rate=round(100*k/n, 1))
+                for i, date, n, k in db.query(*fields).order_by(EvaluationReport.id.desc())]
+
+
+@app.get("/api/evaluation/history/{report_id}")
+def load_report(report_id: int):
+    with SessionLocal() as db:
+        item = db.get(EvaluationReport, report_id)
+        if item is None:
+            raise HTTPException(404, "Evaluation not found")
+        return dict(json.loads(item.report), report_id=item.id)
+
+
+@app.get("/api/memory/analytics")
+def analytics():
+    agents = defaultdict(Counter)
+    reused = Counter()
+    with SessionLocal() as db:
+        query = db.query(Execution.agent_name, Execution.memory_used, Execution.recalled_json).join(Workflow, Workflow.workflow_id == Execution.workflow_id)
+        for agent, used, raw in query.filter(Workflow.memory_enabled.is_(True)).yield_per(250):
+            lessons = json.loads(raw or "[]")
+            agents[agent].update(steps=1, hits=int(bool(lessons)), influenced=int(bool(used)),
+                                 matched=len(lessons))
+            if used and lessons:
+                reused[lessons[0]] += 1
+        reports = db.query(EvaluationReport.pairs, EvaluationReport.recovered).all()
+        return {"agents": dict(agents), "lessons": reused.most_common(5),
+                "pairs": sum(n for n, k in reports), "recoveries": sum(k for n, k in reports)}
+
+
 # Optional same-origin deployment. Keep the original API root and docs.
 if os.getenv("AGENTTRACE_UI_DIR"):
+    app.mount("/demo", StaticFiles(directory=os.environ["AGENTTRACE_UI_DIR"], html=True), name="demo")
     app.mount("/dashboard", StaticFiles(directory=os.environ["AGENTTRACE_UI_DIR"], html=True), name="dashboard")

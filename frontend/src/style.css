@@ -9,3 +9,13 @@ button:disabled{opacity:.55;cursor:default}
 .stat span:first-child,.stat span:first-child+b{grid-column:1/-1}
 @media(max-width:650px){.stat{padding:12px;display:block}.stat span,.stat b{display:block;margin-top:6px}.agent{flex-basis:100%}.panel{padding:14px}}
 @media(max-width:650px){details.evidence{overflow:hidden}details .secondary{min-width:0;display:block;text-align:left}.chart{overflow:hidden}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.demo{max-width:1060px;margin:auto;padding:5vw 4vw}
+.chain,.meter{display:flex;align-items:center;gap:12px;margin:18px 0}
+button.agent{background:#0c1827;color:#e7eef9;text-align:left;align-self:stretch}
+button.agent:hover,button.agent[aria-pressed=true]{border-color:#65afff;background:#17304d}
+.chain span{color:#72adf6;font-size:22px}
+.meter progress{flex:1;min-width:0;accent-color:#39c28c}
+.panel select,.panel input[type=number]{max-width:100%;background:#0c1827;color:#e7eef9;border:1px solid #31445c;border-radius:7px;padding:8px}
+.actions label,.columns>*{min-width:0}
+@media(max-width:850px){.chain{flex-direction:column;gap:4px}.chain span{transform:rotate(90deg)}.run label{white-space:normal;max-width:100%}}

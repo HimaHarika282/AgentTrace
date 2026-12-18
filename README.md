@@ -164,3 +164,12 @@ Run `.\OPEN_BAND.ps1 -Report "$HOME\Downloads\AgentTrace-Band.md"` from the proj
 Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. Other routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
 
 Only trusted reviewers should have this password. It grants full review and cloud API usage. Verify anonymous access returns 401 before adding provider secrets. Use the same origin for the UI and API, and send Content-Type application/json for all POST requests, including evaluation. Local development remains unchanged when AGENTTRACE_PASSWORD and RENDER are unset. A free instance has temporary SQLite storage and a redeploy can clear its hosted records.
+
+## Exploring the review dashboard
+
+Open `/demo/` on the combined deployment for a public, read-only reconstruction of one four-pair demonstration. The scenarios are bundled examples. No live workflow or memory data is loaded. The reviewer dashboard at `/dashboard/` retains the existing sign-in.
+
+- In Overview, enable the synthetic catalog to select one of 80 customers and 400 orders. Turn off failure injection to isolate eligibility checks. Try a partial refund, then a different requester. Amounts are whole INR. No payment is sent.
+- Select a workflow step to inspect input, output, matching and timing. Older traces keep their original evidence. Corrections require an active fault and a retained approval for the relevant scenario and role. Legacy summaries without incident IDs use specific text patterns and cannot prove exact incident attribution.
+- Memory insights counts matched steps and changed decisions among memory-enabled runs. First matches describe associated evidence, not individual causal effects. Older traces reflect their original matching rules.
+- Evaluation can vary the customer across trials. Each trial adds eight simulated workflows. Completed reports are saved in a separate reviewer-only `evaluation_reports` table created at startup. Older workflows remain available in traces. History starts with the first evaluation after the update. Keep full evidence exports private.

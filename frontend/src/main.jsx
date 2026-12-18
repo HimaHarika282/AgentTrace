@@ -1,3 +1,4 @@
+import { Demo, Graph, Insights, Picker } from "./Insights";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -70,6 +71,21 @@ function bandReport(report) {
   ].join("\n");
 }
 function App() {
+  const [catalog, C] = useState(null),
+    [ticket, K] = useState(null),
+    [analytics, L] = useState(null),
+    [history, H] = useState([]),
+    [varied, V] = useState(false);
+  async function showReport(id) {
+    B(true);
+    try {
+      R(await req("/api/evaluation/history/" + id));
+    } catch (e) {
+      MSG(e.message);
+    } finally {
+      B(false);
+    }
+  }
   const [scenario, choose] = useState(scenarios[0]),
     [trials, T] = useState(1),
     [report, R] = useState(null);
@@ -127,6 +143,20 @@ function App() {
       Q(c);
       M(d);
       E(e);
+      const [data, list, shop] = await Promise.all(
+        [
+          "/api/memory/analytics",
+          "/api/evaluation/history",
+          "/api/catalog",
+        ].map((url) => req(url)),
+      );
+      L(data);
+      H(list);
+      C(shop);
+      if (list.length && !report) {
+        const latest = await req("/api/evaluation/history/" + list[0].id);
+        R((old) => old || latest);
+      }
     } catch (x) {
       MSG("Backend connection error: " + x.message);
     }
@@ -141,6 +171,7 @@ function App() {
       let x = await req("/api/workflows/run", {
         method: "POST",
         body: JSON.stringify({
+          ...ticket,
           failure_scenario: scenario,
           inject_failure: inject,
           memory_enabled: memEnabled,
@@ -201,6 +232,7 @@ function App() {
     ["Overview", Activity],
     ["Workflow traces", GitBranch],
     ["Shared memory", Brain],
+    ["Memory insights", Activity],
     ["Evaluation", BarChart3],
   ];
   return (
@@ -259,6 +291,7 @@ function App() {
                 </div>
               ))}
             </section>
+            {catalog && <Picker data={catalog} set={K} ticket={ticket} />}
             <section className="panel run">
               <div>
                 <small>CONTROLLED DEMONSTRATION</small>
@@ -348,6 +381,7 @@ function App() {
             </div>
           </>
         )}
+        {page === "Memory insights" && <Insights data={analytics} />}
         {page === "Workflow traces" && (
           <section className="panel">
             {detail && (
@@ -356,28 +390,10 @@ function App() {
                 <small>WORKFLOW EXECUTION DETAIL</small>
                 <h2>{detail.workflow.workflow_id}</h2>
                 <p>{detail.workflow.summary}</p>
-                <div className="path">
-                  {detail.executions.map((x) => (
-                    <div key={x.sequence_no} className="agent">
-                      {x.output.injected_fault ? (
-                        <AlertTriangle style={{ color: "#ffc46b" }} />
-                      ) : x.status === "blocked" ? (
-                        <ShieldCheck />
-                      ) : (
-                        <CheckCircle2 />
-                      )}
-                      <b>{x.agent_name.replaceAll("_", " ")}</b>
-                      <small>
-                        {x.memory_used
-                          ? "Decision changed"
-                          : x.recalled_lessons?.length
-                            ? "Recalled only"
-                            : "No relevant recall"}{" "}
-                        · {x.status}
-                      </small>
-                    </div>
-                  ))}
-                </div>
+                <Graph
+                  key={detail.workflow.workflow_id}
+                  rows={detail.executions}
+                />
                 <h3>Agent-level evidence</h3>
                 {detail.executions.map((x) => (
                   <div key={x.sequence_no} className="evidence">
@@ -582,6 +598,15 @@ function App() {
               </select>
             </label>
             <p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={varied}
+                  onChange={(e) => V(e.target.checked)}
+                />{" "}
+                Use synthetic orders from a different customer each trial
+              </label>
+              <br />
               Creates {8 * trials} workflows and adds failures to the review
               queue. {memory.initialized ? "" : "Hindsight must be ready."}
             </p>
@@ -592,7 +617,10 @@ function App() {
                 MSG("Running paired trials...");
                 try {
                   let x = await req(
-                    "/api/evaluation/run?trials_per_scenario=" + trials,
+                    "/api/evaluation/run?trials_per_scenario=" +
+                      trials +
+                      "&varied=" +
+                      varied,
                     { method: "POST" },
                   );
                   R(x);
@@ -610,10 +638,41 @@ function App() {
             >
               Run paired evaluation
             </button>
+            {history.length > 0 && (
+              <div className="evidence">
+                <label>
+                  Evaluation history{" "}
+                  <select
+                    disabled={busy}
+                    value={report?.report_id || ""}
+                    onChange={(e) => showReport(e.target.value)}
+                  >
+                    {history.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        #{h.id} / {new Date(h.date).toLocaleString()} /{" "}
+                        {h.recovered} of {h.pairs}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>Recovery rate across the latest five runs</p>
+                {history
+                  .slice(0, 5)
+                  .reverse()
+                  .map((h) => (
+                    <div className="meter" key={h.id}>
+                      #{h.id}
+                      <progress max="100" value={h.rate} />
+                      {h.rate}%
+                    </div>
+                  ))}
+              </div>
+            )}
             {report && (
               <>
                 <h2>
-                  Last completed evaluation /{" "}
+                  Evaluation #{report.report_id} /{" "}
+                  {report.varied ? "Catalog" : "Standard"} /{" "}
                   {report.successful_memory_recoveries} of {report.total_pairs}{" "}
                   recovered
                 </h2>
@@ -705,4 +764,6 @@ function App() {
     </div>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  location.pathname.startsWith("/demo/") ? <Demo /> : <App />,
+);

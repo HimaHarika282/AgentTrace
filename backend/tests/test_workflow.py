@@ -21,8 +21,16 @@ client = TestClient(app)
 
 @pytest.mark.parametrize("recall", [False, True])
 def test_pairs(monkeypatch, recall):
+    evidence = []
+    if recall:
+        from app.workflow import approve_failure
+        monkeypatch.setattr(memory, "retain", lambda **kwargs: None)
+        for scenario in EVALUATION_SCENARIOS:
+            incident = run_workflow(WorkflowRequest(failure_scenario=scenario, memory_enabled=False))
+            evidence.append(incident["failure"]["failure_id"] + " " + scenario)
+            approve_failure(incident["failure"]["failure_id"], True, "Verified test fixture")
     monkeypatch.setattr(memory, "initialized", True)
-    monkeypatch.setattr(memory, "recall", lambda *args, **kw: EVALUATION_SCENARIOS if recall else [])
+    monkeypatch.setattr(memory, "recall", lambda *args, **kw: evidence)
     report = client.post("/api/evaluation/run?trials_per_scenario=2").json()
     assert report["total_pairs"] == 8
     assert report["successful_memory_recoveries"] == (8 if recall else 0)

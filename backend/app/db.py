@@ -60,3 +60,12 @@ class Failure(Base):
     hindsight_retained=Column(Boolean, default=False)
     groq_used=Column(Boolean, default=False)
     reviewer_note=Column(Text, default="")
+
+
+class EvaluationReport(Base):
+    __tablename__ = "evaluation_reports"
+    id = Column(Integer, primary_key=True)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    pairs = Column(Integer, nullable=False)
+    recovered = Column(Integer, nullable=False)
+    report = Column(Text, nullable=False)

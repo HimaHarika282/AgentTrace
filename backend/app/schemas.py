@@ -20,6 +20,8 @@ class WorkflowRequest(BaseModel):
         default_factory=lambda: ["ORD-1042", "ORD-1047"]
     )
 
+    refund_amount: int | None = Field(default=None, gt=0, strict=True)
+
     inject_failure: bool = True
 
     memory_enabled: bool = True
