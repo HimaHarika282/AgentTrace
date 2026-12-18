@@ -115,6 +115,7 @@ def run_workflow(payload):
 
             info = decisions[agent]
             info["retrieved"] = len(raw)
+            info["recall_status"] = memory.last_recall.get()
             role, action, alternative = RULES[scenario]
             if agent != role or not condition:
                 return []

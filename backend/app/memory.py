@@ -1,3 +1,5 @@
+import asyncio
+from contextvars import ContextVar
 
 import re
 from typing import Any
@@ -48,6 +50,8 @@ class MemoryService:
 
     def __init__(self):
         self.client = None
+        self._loop = None
+        self.last_recall = ContextVar("last_recall", default="not_run")
         self.error = ""
         self.initialized = False
 
@@ -68,33 +72,44 @@ class MemoryService:
             self.error = "Hindsight client is not configured."
             return
 
+        self._loop = asyncio.get_running_loop()
         try:
-            await self.client.acreate_bank(
-                bank_id=HINDSIGHT_BANK_ID,
-                name="AgentTrace Fleet Failure Memory",
-                background=(
-                    "Human-approved multi-agent workflow failures, "
-                    "execution evidence, and corrective lessons. "
-                    "Lessons should be reused by relevant agent roles "
-                    "and failure scenarios."
-                ),
-            )
-
+            # Probe the actual retrieval path without changing the bank.
+            await asyncio.wait_for(self.client.arecall(
+                bank_id=HINDSIGHT_BANK_ID, query="AgentTrace approved refund lessons",
+                max_tokens=128), timeout=25)
             self.initialized = True
             self.error = ""
+        except Exception as exc:
+            self.initialized = False
+            self.error = f"Hindsight startup recall failed ({type(exc).__name__})."
 
-        except Exception as e:
-            msg = str(e).lower()
-
-            if any(
-                key in msg
-                for key in ("already exists", "409", "conflict")
-            ):
-                self.initialized = True
-                self.error = ""
-            else:
+    async def close(self):
+        if self.client and self._loop is not None:
+            try:
+                await self.client.aclose()
+            finally:
                 self.initialized = False
-                self.error = f"Bank initialization failed: {e}"
+                self._loop = None
+
+    def _call(self, operation, **kwargs):
+        # FastAPI sync routes run in worker threads. The SDK's HTTP session
+        # belongs to the server loop that initialized it.
+        loop = self._loop
+        if loop is None or not loop.is_running():
+            raise RuntimeError("Hindsight service is offline")
+        try:
+            current = asyncio.get_running_loop()
+        except RuntimeError:
+            current = None
+        if current is loop:
+            raise RuntimeError("Use a worker thread for synchronous memory calls")
+        pending = asyncio.run_coroutine_threadsafe(operation(**kwargs), loop)
+        try:
+            return pending.result(timeout=90)
+        except TimeoutError:
+            pending.cancel()
+            raise
 
     @property
     def configured(self):
@@ -108,11 +123,12 @@ class MemoryService:
     ) -> list[str]:
 
         if not self.client or not self.initialized:
+            self.last_recall.set("unavailable")
             self.error = "Hindsight is not initialized."
             return []
 
         try:
-            result = self.client.recall(
+            result = self._call(self.client.arecall,
                 bank_id=HINDSIGHT_BANK_ID,
                 query=(
                     f"Agent role: {agent}. "
@@ -145,10 +161,12 @@ class MemoryService:
                     break
 
             self.error = ""
+            self.last_recall.set("ok" if unique else "empty")
             return unique
 
         except Exception as e:
-            self.error = f"Recall failed: {e}"
+            self.last_recall.set("error")
+            self.error = f"Recall failed ({type(e).__name__})."
             return []
 
     def retain(
@@ -191,7 +209,7 @@ class MemoryService:
                 }
 
         try:
-            result = self.client.retain(
+            result = self._call(self.client.aretain,
                 bank_id=HINDSIGHT_BANK_ID,
                 content=content,
                 context=context,
@@ -217,7 +235,7 @@ class MemoryService:
             return self.error
 
         try:
-            result = self.client.reflect(
+            result = self._call(self.client.areflect,
                 bank_id=HINDSIGHT_BANK_ID,
                 query=query,
             )

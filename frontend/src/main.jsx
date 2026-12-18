@@ -260,7 +260,12 @@ function App() {
           ))}
         </nav>
         <div className="foot">
-          <i /> {memory.initialized ? "Hindsight ready" : "Hindsight offline"}
+          <i />{" "}
+          {memory.error
+            ? "Hindsight warning"
+            : memory.initialized
+              ? "Hindsight ready"
+              : "Hindsight offline"}
         </div>
       </aside>
       <main>
@@ -717,6 +722,16 @@ function App() {
                             ? "Recovered"
                             : "Recovery unproven"}
                         </p>
+                        {p.memory_enabled.executions.some((x) =>
+                          ["error", "unavailable"].includes(
+                            x.output.decision_context?.recall_status,
+                          ),
+                        ) && (
+                          <p role="alert">
+                            Hindsight retrieval failed. Check the service before
+                            interpreting this pair.
+                          </p>
+                        )}
                         <div className="actions">
                           {["baseline", "memory_enabled"].map((k) => (
                             <button
