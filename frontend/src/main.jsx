@@ -72,6 +72,7 @@ function App() {
     B(true);
     try {
       R(await req("/api/evaluation/history/" + id));
+      return true;
     } catch (e) {
       MSG(e.message);
     } finally {
@@ -156,6 +157,13 @@ function App() {
   useEffect(() => {
     refresh();
   }, []);
+  const evaluationPanel = React.useRef(null);
+  useEffect(() => {
+    if (page === "Evaluation") {
+      evaluationPanel.current?.scrollIntoView({ block: "start" });
+    }
+  }, [page, report?.report_id]);
+
   async function run() {
     B(true);
     MSG("Running workflow…");
@@ -290,7 +298,14 @@ function App() {
                 </div>
                 <button
                   className="secondary"
-                  onClick={() => setPage("Evaluation")}
+                  disabled={busy}
+                  onClick={async () => {
+                    const latest = history[0]?.id;
+                    if (latest && latest !== report?.report_id) {
+                      if (!(await showReport(latest))) return;
+                    }
+                    setPage("Evaluation");
+                  }}
                 >
                   Compare outcomes
                 </button>
@@ -663,7 +678,96 @@ function App() {
           </section>
         )}
         {page === "Evaluation" && (
-          <section className="panel">
+          <section className="panel" ref={evaluationPanel}>
+            {report && (
+              <>
+                <h2>
+                  Evaluation #{report.report_id} /{" "}
+                  {report.varied ? "Catalog" : "Standard"} /{" "}
+                  {report.successful_memory_recoveries} of {report.total_pairs}{" "}
+                  recovered
+                </h2>
+                <Comparison report={report} />
+                <p>{report.interpretation}</p>
+                <h3>Scenario evidence</h3>
+                {report.results.map((r) => (
+                  <details className="evidence" key={r.scenario}>
+                    <summary>
+                      {r.scenario.replaceAll("_", " ")} / {r.recovery_count} of{" "}
+                      {r.trials} recovered ({Math.round(r.recovery_rate * 100)}
+                      %)
+                    </summary>
+                    {r.pairs.map((p) => (
+                      <div key={p.trial}>
+                        <p>
+                          Trial {p.trial} /{" "}
+                          {p.recovery.baseline_verified
+                            ? "Baseline verified"
+                            : "Invalid baseline"}{" "}
+                          / {p.recovery.relevant_lessons} relevant lessons /{" "}
+                          {p.recovery.recovery_demonstrated
+                            ? "Recovered"
+                            : "Recovery unproven"}
+                        </p>
+                        {p.memory_enabled.executions.some((x) =>
+                          ["error", "unavailable"].includes(
+                            x.output.decision_context?.recall_status,
+                          ),
+                        ) && (
+                          <p role="alert">
+                            Hindsight retrieval failed. Check the service before
+                            interpreting this pair.
+                          </p>
+                        )}
+                        <div className="actions">
+                          {["baseline", "memory_enabled"].map((k) => (
+                            <button
+                              key={k}
+                              className="secondary"
+                              onClick={() => inspect(p[k].workflow_id)}
+                            >
+                              {k.replaceAll("_", " ")} / {p[k].workflow_id} /{" "}
+                              {p[k].status}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </details>
+                ))}
+              </>
+            )}
+            {history.length > 0 && (
+              <div className="evidence">
+                <label>
+                  Evaluation history{" "}
+                  <select
+                    disabled={busy}
+                    value={report?.report_id || ""}
+                    onChange={(e) => showReport(e.target.value)}
+                  >
+                    {history.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        #{h.id} / {new Date(h.date).toLocaleString()} /{" "}
+                        {h.recovered} of {h.pairs}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p>Recovery rate across the latest five runs</p>
+                {history
+                  .slice(0, 5)
+                  .reverse()
+                  .map((h) => (
+                    <div className="meter" key={h.id}>
+                      #{h.id}
+                      <progress max="100" value={h.rate} />
+                      {h.rate}%
+                    </div>
+                  ))}
+              </div>
+            )}
+            <h3>Run a new evaluation</h3>
             <label>
               Trials per scenario{" "}
               <select
@@ -717,93 +821,6 @@ function App() {
             >
               Run paired evaluation
             </button>
-            {history.length > 0 && (
-              <div className="evidence">
-                <label>
-                  Evaluation history{" "}
-                  <select
-                    disabled={busy}
-                    value={report?.report_id || ""}
-                    onChange={(e) => showReport(e.target.value)}
-                  >
-                    {history.map((h) => (
-                      <option key={h.id} value={h.id}>
-                        #{h.id} / {new Date(h.date).toLocaleString()} /{" "}
-                        {h.recovered} of {h.pairs}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p>Recovery rate across the latest five runs</p>
-                {history
-                  .slice(0, 5)
-                  .reverse()
-                  .map((h) => (
-                    <div className="meter" key={h.id}>
-                      #{h.id}
-                      <progress max="100" value={h.rate} />
-                      {h.rate}%
-                    </div>
-                  ))}
-              </div>
-            )}
-            {report && (
-              <>
-                <h2>
-                  Evaluation #{report.report_id} /{" "}
-                  {report.varied ? "Catalog" : "Standard"} /{" "}
-                  {report.successful_memory_recoveries} of {report.total_pairs}{" "}
-                  recovered
-                </h2>
-                <p>{report.interpretation}</p>
-                <Comparison report={report} />
-                {report.results.map((r) => (
-                  <details className="evidence" key={r.scenario}>
-                    <summary>
-                      {r.scenario.replaceAll("_", " ")} / {r.recovery_count} of{" "}
-                      {r.trials} recovered ({Math.round(r.recovery_rate * 100)}
-                      %)
-                    </summary>
-                    {r.pairs.map((p) => (
-                      <div key={p.trial}>
-                        <p>
-                          Trial {p.trial} /{" "}
-                          {p.recovery.baseline_verified
-                            ? "Baseline verified"
-                            : "Invalid baseline"}{" "}
-                          / {p.recovery.relevant_lessons} relevant lessons /{" "}
-                          {p.recovery.recovery_demonstrated
-                            ? "Recovered"
-                            : "Recovery unproven"}
-                        </p>
-                        {p.memory_enabled.executions.some((x) =>
-                          ["error", "unavailable"].includes(
-                            x.output.decision_context?.recall_status,
-                          ),
-                        ) && (
-                          <p role="alert">
-                            Hindsight retrieval failed. Check the service before
-                            interpreting this pair.
-                          </p>
-                        )}
-                        <div className="actions">
-                          {["baseline", "memory_enabled"].map((k) => (
-                            <button
-                              key={k}
-                              className="secondary"
-                              onClick={() => inspect(p[k].workflow_id)}
-                            >
-                              {k.replaceAll("_", " ")} / {p[k].workflow_id} /{" "}
-                              {p[k].status}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </details>
-                ))}
-              </>
-            )}
           </section>
         )}
         <footer>

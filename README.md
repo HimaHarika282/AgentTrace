@@ -16,6 +16,10 @@ The combined deployment opens the public comparison at `/demo/` when you visit `
 
 The public exercise runs deterministic rules in the browser using illustrative lessons. Its controls cannot query Hindsight, spend provider quota, create workflows or change the recorded results. The results are a fixed summary of a real paired run. For a live provider demonstration, a team member signs in privately at `/dashboard/` and presents Evaluation. Do not share the admin password with visitors.
 
+### Showing live evidence to judges
+
+In the signed-in dashboard, open **Overview** and choose **Compare outcomes** to open the latest saved comparison without running a new evaluation. Under **Scenario evidence**, expand the processor case. Compare the baseline and memory-enabled traces, the recalled lesson, the unsafe attempt and the safety interlock. The history selector follows the evidence. New evaluation controls are last and create additional simulated workflows only when run.
+
 ### Reading the dashboard
 
 Overview groups each workflow once by its stored status. Completed, Blocked safely and Failed sum to the total when all runs have finished with a recognized outcome. Running and Other appear when needed. Validated lessons count approved review records separately. A pending review can belong to a finished workflow.
