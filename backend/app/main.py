@@ -30,7 +30,7 @@ def protected():
 @app.middleware("http")
 async def reviewer_access(request, call_next):
     if request.method in ("GET", "HEAD") and os.getenv("AGENTTRACE_UI_DIR") and re.fullmatch(
-            r"/demo(?:/|/assets/index-[a-zA-Z0-9_-]+\.(?:js|css))?", request.scope["path"]):
+            r"/|/demo(?:/|/assets/index-[a-zA-Z0-9_-]+\.(?:js|css))?", request.scope["path"]):
         return await call_next(request)
     if not protected() or (request.url.path == "/health" and request.method == "GET"):
         return await call_next(request)
@@ -81,8 +81,8 @@ app.add_middleware(CORSMiddleware,allow_origins=["http://localhost:5173","http:/
 
 @app.get("/")
 def root():
-    if protected() and os.getenv("AGENTTRACE_UI_DIR"):
-        return RedirectResponse("/dashboard/")
+    if os.getenv("AGENTTRACE_UI_DIR"):
+        return RedirectResponse("/demo/", status_code=307)
     return {"name":"AgentTrace API","docs":"/docs"}
 @app.get("/health")
 def health(): return {"status":"ok","hindsight_configured":memory.configured,"groq_configured":bool(__import__("app.config",fromlist=["GROQ_API_KEY"]).GROQ_API_KEY)}

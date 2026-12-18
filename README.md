@@ -2,17 +2,27 @@
 
 **Agents that learn from each other's failures.** AgentTrace records multi-agent execution traces, investigates failure propagation with Groq, requires human validation, retains approved lessons in Hindsight, and retrieves those lessons before later agents act.
 
-[Try the public replay](https://agenttrace-lya9.onrender.com/demo/) | [Reviewer dashboard](https://agenttrace-lya9.onrender.com/dashboard/)
+[Open the interactive comparison](https://agenttrace-lya9.onrender.com/) | [Reviewer dashboard](https://agenttrace-lya9.onrender.com/dashboard/)
 
 Two refunds can both be stopped for different reasons. In one trace, an independent safety check catches an unsafe attempt. In the next, a processor recalls an approved lesson and honors the rejection itself. AgentTrace shows which decision changed. All payments are simulated.
+
+### Try the project without signing in
+
+The combined deployment opens the public comparison at `/demo/` when you visit `/`. Start with **Ignored rejection**. Both runs prevent payment. Without applicable memory the processor attempts to continue and the independent safety check intervenes. With a matching lesson the processor respects the rejection.
+
+1. Select any of the four scenarios. Inspect the three agent steps side by side.
+2. Change **Recalled evidence** to **Unrelated lesson** or **No lesson**. The fault should persist. Switch back to **Matching lesson** to see the expected correction.
+3. Open **Results** for the recorded, sanitized summary of hosted evaluation #3. **How it learns** shows detection, review, retention, recall and application.
+
+The public exercise runs deterministic rules in the browser using illustrative lessons. Its controls cannot query Hindsight, spend provider quota, create workflows or change the recorded results. The results are a fixed summary of a real paired run. For a live provider demonstration, a team member signs in privately at `/dashboard/` and presents Evaluation. Do not share the admin password with visitors.
 
 ### Reading the dashboard
 
 Overview groups each workflow once by its stored status. Completed, Blocked safely and Failed sum to the total when all runs have finished with a recognized outcome. Running and Other appear when needed. Validated lessons count approved review records separately. A pending review can belong to a finished workflow.
 
-Evaluation shows processor blocks across the entire database. A failed workflow can include a blocked processor step. The recovery percentage belongs to the selected paired report. In one hosted standard evaluation, report #3 recovered all four controlled cases across eight simulations. This small test does not measure accuracy on unseen orders.
+Admin tools shows processor blocks across the entire database. Evaluation compares the recorded outcomes of each pair with memory off and on. A failed workflow can include a blocked processor step. The recovery percentage belongs to the selected paired report. In one hosted standard evaluation, report #3 recovered all four controlled cases across eight simulations. This small test does not measure accuracy on unseen orders.
 
-To check historical runs, choose **Download workflow inventory (private)** on Overview. It includes every workflow ID, status and recorded step count, even beyond the latest 100 shown in the workflow list. A finished three-agent run normally has three steps. Compare the inventory with a trusted earlier export and keep both private.
+To check historical runs, choose **Download workflow inventory (private)** in Admin tools. It includes every workflow ID, status and recorded step count, even beyond the latest 100 shown in the workflow list. A finished three-agent run normally has three steps. Compare the inventory with a trusted earlier export and keep both private.
 
 ## What is implemented
 - Three-stage refund workflow: Order Extractor → Order Validator → Refund Processor.
@@ -112,9 +122,9 @@ The tests do not require API credentials. Hindsight/Groq integration is tested m
 
 Select the fault in Overview. In Workflow traces, inspect the agent inputs, errors and outputs before recording a review note. Shared memory shows pending, rejected and retained records alongside Hindsight reflection. Rejecting a pending item does not write to Hindsight.
 
-With Hindsight ready, choose 1 to 10 trials per scenario in Evaluation. Each trial adds eight workflows and at least four pending failures. Cloud calls may take time and consume quota. The suite never approves lessons. Expand each scenario to compare runs. A safe block is the correct learned outcome for false approval and ignored validation. Wrong selection and stale mapping should complete with simulation only. The chart counts processor blocks across the entire ledger, including stale mappings. Save full evidence privately because it includes traces and recalled content.
+With Hindsight ready, choose 1 to 10 trials per scenario in Evaluation. Each trial adds eight workflows and at least four pending failures. Cloud calls may take time and consume quota. The suite never approves lessons. Expand each scenario to compare runs. A safe block is the correct learned outcome for false approval and ignored validation. Wrong selection and stale mapping should complete with simulation only. Select a saved report in Evaluation, then open Admin tools for its exports. Save full evidence privately because it includes traces and recalled content.
 
-Each member should install and launch [Band Desktop](https://docs.band.ai/band-desktop). Choose **Export Band review** after evaluation. Inspect AgentTrace-Band.md, then attach it in an authorized [Band room](https://docs.band.ai/band-desktop/rooms) and ask a reviewer to flag missed recoveries. The file contains trial IDs, scenario names, counts and outcomes. It excludes order IDs, notes and lesson text. No automated upload or approval occurs.
+Each member should install and launch [Band Desktop](https://docs.band.ai/band-desktop). Choose **Export Band review** in Admin tools after evaluation. Inspect AgentTrace-Band.md, then attach it in an authorized [Band room](https://docs.band.ai/band-desktop/rooms) and ask a reviewer to flag missed recoveries. The file contains trial IDs, scenario names, counts and outcomes. It excludes order IDs, notes and lesson text. No automated upload or approval occurs.
 
 ## Deployment
 
@@ -175,13 +185,13 @@ Run `.\OPEN_BAND.ps1 -Report "$HOME\Downloads\AgentTrace-Band.md"` from the proj
 
 ### Reviewer access on Render
 
-Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. The replay and its assets are public. Reviewer routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
+Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. The root redirect, interactive comparison and its assets are public. Reviewer routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
 
 Only trusted reviewers should have this password. It grants full review and cloud API usage. Verify anonymous access returns 401 before adding provider secrets. Use the same origin for the UI and API, and send Content-Type application/json for all POST requests, including evaluation. Local development remains unchanged when AGENTTRACE_PASSWORD and RENDER are unset. A free instance has temporary SQLite storage and a redeploy can clear its hosted records.
 
 ## Exploring the review dashboard
 
-Open `/demo/` on the combined deployment for a public, read-only reconstruction of one four-pair demonstration. The scenarios are bundled examples. No live workflow or memory data is loaded. The reviewer dashboard at `/dashboard/` retains the existing sign-in.
+The public comparison uses only bundled scenario summaries. The signed-in dashboard shows the latest paired result, approved lessons, workflow outcomes and active simulation controls. Admin tools contains the workflow inventory, selected evaluation exports and operational counts. The existing reviewer account retains all private permissions.
 
 - In Overview, enable the synthetic catalog to select one of 80 customers and 400 orders. Turn off failure injection to isolate eligibility checks. Try a partial refund, then a different requester. Amounts are whole INR. No payment is sent.
 - Select a workflow step to inspect input, output, matching and timing. Older traces keep their original evidence. Corrections require an active fault and a retained approval for the relevant scenario and role. Legacy summaries without incident IDs use specific text patterns and cannot prove exact incident attribution.

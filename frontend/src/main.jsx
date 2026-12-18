@@ -1,4 +1,5 @@
-import { Demo, Graph, Insights, Picker } from "./Insights";
+import { Demo, Comparison, Cycle } from "./Showcase";
+import { Graph, Insights, Picker } from "./Insights";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -12,16 +13,6 @@ import {
   AlertTriangle,
   BarChart3,
 } from "lucide-react";
-import {
-  Legend,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  CartesianGrid,
-} from "recharts";
 import "./style.css";
 const API =
   import.meta.env.VITE_API_URL ||
@@ -235,6 +226,7 @@ function App() {
     ["Shared memory", Brain],
     ["Memory insights", Activity],
     ["Evaluation", BarChart3],
+    ["Admin tools", ShieldCheck],
   ];
   return (
     <div className="app">
@@ -245,7 +237,7 @@ function App() {
           </div>
           <div>
             <b>AgentTrace</b>
-            <small>FLEET INTELLIGENCE</small>
+            <small>REVIEWER WORKSPACE</small>
           </div>
         </div>
         <nav>
@@ -274,7 +266,7 @@ function App() {
           <div>
             <small>MULTI-AGENT RELIABILITY</small>
             <h1>{page === "Overview" ? "Failure intelligence" : page}</h1>
-            <p>Trace failures. Preserve lessons. Prevent repetition.</p>
+            <p>Track how reviewed lessons change refund decisions.</p>
           </div>
           <button className="secondary" onClick={refresh}>
             <RefreshCw size={16} /> Refresh
@@ -283,6 +275,31 @@ function App() {
         {msg && <div className="notice">{msg}</div>}
         {page === "Overview" && (
           <>
+            <section className="panel">
+              <div className="row">
+                <div>
+                  <small>LATEST PAIRED EVALUATION</small>
+                  <h2>
+                    {history.length
+                      ? history[0].recovered +
+                        " of " +
+                        history[0].pairs +
+                        " recovered"
+                      : "No saved evaluation yet"}
+                  </h2>
+                </div>
+                <button
+                  className="secondary"
+                  onClick={() => setPage("Evaluation")}
+                >
+                  Compare outcomes
+                </button>
+              </div>
+              <p>
+                {stats.validated_lessons ?? 0} approved lessons. Historical
+                failures include deliberately injected faults.
+              </p>
+            </section>
             <section className="stats">
               {[
                 ["Total workflows", stats.total_workflows, GitBranch],
@@ -301,12 +318,6 @@ function App() {
                 </div>
               ))}
             </section>
-            <div className="notice row">
-              <span>Validated lessons: {stats.validated_lessons ?? 0}</span>
-              <a style={{ color: "#98cbff" }} href={API + "/api/history-check"}>
-                Download workflow inventory (private)
-              </a>
-            </div>
             {catalog && <Picker data={catalog} set={K} ticket={ticket} />}
             <section className="panel run">
               <div>
@@ -375,24 +386,30 @@ function App() {
                 ))}
               </section>
               <section className="panel">
-                <h3>Failure memory queue</h3>
-                {fails.slice(0, 6).map((f) => (
-                  <button
-                    key={f.failure_id}
-                    onClick={() => inspect(f.workflow_id)}
-                    className="listrow"
-                  >
-                    <div>
-                      <b>{f.failure_id}</b>
-                      <small>
-                        {f.origin_agent} · {f.failure_type}
-                      </small>
-                    </div>
-                    <em className={f.validation_status}>
-                      {f.validation_status}
-                    </em>
-                  </button>
-                ))}
+                <h3>Recently approved lessons</h3>
+                {!fails.some((f) => f.validation_status === "approved") && (
+                  <p>No approved lessons yet.</p>
+                )}
+                {fails
+                  .filter((f) => f.validation_status === "approved")
+                  .slice(0, 4)
+                  .map((f) => (
+                    <button
+                      key={f.failure_id}
+                      onClick={() => inspect(f.workflow_id)}
+                      className="listrow"
+                    >
+                      <div>
+                        <b>{f.corrective_lesson}</b>
+                        <small>
+                          {f.origin_agent} · {f.failure_type}
+                        </small>
+                      </div>
+                      <em className={f.validation_status}>
+                        {f.validation_status}
+                      </em>
+                    </button>
+                  ))}
               </section>
             </div>
           </>
@@ -410,39 +427,41 @@ function App() {
                   key={detail.workflow.workflow_id}
                   rows={detail.executions}
                 />
-                <h3>Agent-level evidence</h3>
-                {detail.executions.map((x) => (
-                  <div key={x.sequence_no} className="evidence">
-                    <div className="row">
-                      <b>
-                        {x.sequence_no}. {x.agent_name}
-                      </b>
-                      <em className={x.status}>{x.status}</em>
-                    </div>
-                    {x.error && <p>{x.error}</p>}
-                    <div className="twocol">
-                      <div>
-                        <small>INPUT</small>
-                        <pre>{JSON.stringify(x.input, null, 2)}</pre>
-                      </div>
-                      <div>
-                        <small>OUTPUT</small>
-                        <pre>{JSON.stringify(x.output, null, 2)}</pre>
-                      </div>
-                    </div>
-                    {x.recalled_lessons?.length > 0 && (
-                      <div className="lessons">
+                <details>
+                  <summary>Agent-level evidence and raw inputs</summary>
+                  {detail.executions.map((x) => (
+                    <div key={x.sequence_no} className="evidence">
+                      <div className="row">
                         <b>
-                          Recalled Hindsight lessons (
-                          {x.recalled_lessons.length})
+                          {x.sequence_no}. {x.agent_name}
                         </b>
-                        {x.recalled_lessons.map((t, i) => (
-                          <p key={i}>{t}</p>
-                        ))}
+                        <em className={x.status}>{x.status}</em>
                       </div>
-                    )}
-                  </div>
-                ))}
+                      {x.error && <p>{x.error}</p>}
+                      <div className="twocol">
+                        <div>
+                          <small>INPUT</small>
+                          <pre>{JSON.stringify(x.input, null, 2)}</pre>
+                        </div>
+                        <div>
+                          <small>OUTPUT</small>
+                          <pre>{JSON.stringify(x.output, null, 2)}</pre>
+                        </div>
+                      </div>
+                      {x.recalled_lessons?.length > 0 && (
+                        <div className="lessons">
+                          <b>
+                            Recalled Hindsight lessons (
+                            {x.recalled_lessons.length})
+                          </b>
+                          {x.recalled_lessons.map((t, i) => (
+                            <p key={i}>{t}</p>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </details>
                 {detail.failure && (
                   <div className="failure">
                     <h3>Linked failure · {detail.failure.failure_id}</h3>
@@ -512,6 +531,7 @@ function App() {
         )}
         {page === "Shared memory" && (
           <section className="panel">
+            <Cycle />
             <h3>Hindsight reflection</h3>
             <p>
               {memory.bank_id} / {memory.initialized ? "Ready" : "Unavailable"}
@@ -582,8 +602,43 @@ function App() {
             ))}
           </section>
         )}
-        {page === "Evaluation" && (
+        {page === "Admin tools" && (
           <section className="panel">
+            <h3>Private exports</h3>
+            <a style={{ color: "#98cbff" }} href={API + "/api/history-check"}>
+              Download workflow inventory (private)
+            </a>
+            {report && (
+              <>
+                <p>
+                  Selected evaluation #{report.report_id}. Change the selection
+                  in Evaluation.
+                </p>
+                <div className="actions">
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      download(
+                        "evaluation.json",
+                        JSON.stringify(report, null, 2),
+                      )
+                    }
+                  >
+                    Save full evidence (private)
+                  </button>
+                  <button
+                    className="secondary"
+                    onClick={() =>
+                      download("AgentTrace-Band.md", bandReport(report))
+                    }
+                  >
+                    Export Band review
+                  </button>
+                </div>
+              </>
+            )}
+            <hr />
+            {/* Aggregate operational metrics */}
             <h3>All workflow activity</h3>
             <p>
               Processor blocks include both failed workflows and safe stops.
@@ -602,6 +657,13 @@ function App() {
                 </div>
               ))}
             </div>
+            <a style={{ color: "#98cbff" }} href="/demo/">
+              Open public comparison
+            </a>
+          </section>
+        )}
+        {page === "Evaluation" && (
+          <section className="panel">
             <label>
               Trials per scenario{" "}
               <select
@@ -694,27 +756,7 @@ function App() {
                   recovered
                 </h2>
                 <p>{report.interpretation}</p>
-                <div className="actions">
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      download(
-                        "evaluation.json",
-                        JSON.stringify(report, null, 2),
-                      )
-                    }
-                  >
-                    Save full evidence (private)
-                  </button>
-                  <button
-                    className="secondary"
-                    onClick={() =>
-                      download("AgentTrace-Band.md", bandReport(report))
-                    }
-                  >
-                    Export Band review
-                  </button>
-                </div>
+                <Comparison report={report} />
                 {report.results.map((r) => (
                   <details className="evidence" key={r.scenario}>
                     <summary>
@@ -762,31 +804,6 @@ function App() {
                 ))}
               </>
             )}
-            <div className="chart">
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart
-                  data={[
-                    {
-                      name: "All runs",
-                      workflows: evaluation.workflows_observed || 0,
-                      blocked: evaluation.blocked_invalid_refunds || 0,
-                    },
-                  ]}
-                >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#26364a" />
-                  <XAxis dataKey="name" />
-                  <YAxis />
-                  <Tooltip />
-                  <Legend />
-                  <Bar name="Workflows" dataKey="workflows" fill="#438be8" />
-                  <Bar
-                    name="Processor blocks"
-                    dataKey="blocked"
-                    fill="#36b98b"
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
           </section>
         )}
         <footer>
@@ -797,5 +814,10 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")).render(
-  location.pathname.startsWith("/demo/") ? <Demo /> : <App />,
+  location.pathname.startsWith("/demo/") ||
+    (import.meta.env.DEV && location.pathname === "/demo") ? (
+    <Demo />
+  ) : (
+    <App />
+  ),
 );

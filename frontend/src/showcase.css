@@ -1,0 +1,376 @@
+.showcase {
+  max-width: 1160px;
+  margin: auto;
+  padding: 0 4% 32px;
+  color: #edf5ff;
+  font:
+    16px/1.5 "Segoe UI",
+    Arial,
+    sans-serif;
+}
+.showcase header,
+.intro,
+.wordmark,
+.links,
+.controls,
+.cap,
+.steptext,
+.cap b,
+.controls span,
+.lesson,
+.stepbar button,
+.pairgrid button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.showcase header,
+.intro,
+.controls,
+.cap {
+  justify-content: space-between;
+}
+.showcase header {
+  padding: 22px 0;
+  border-bottom: 1px solid #23364d;
+  margin: 0;
+}
+.wordmark {
+  font-size: 21px;
+  font-weight: 700;
+}
+.wordmark svg,
+.lesson svg,
+.cycle svg {
+  color: #69baff;
+  flex: none;
+}
+.links {
+  gap: 22px;
+  font-size: 14px;
+}
+.showcase a,
+.pairgrid button {
+  color: #a9d4ff;
+  text-decoration: none;
+}
+.showcase a:hover,
+.pairgrid button:hover {
+  text-decoration: underline;
+}
+.showcase small {
+  font:
+    700 11px/1.4 "Segoe UI",
+    sans-serif;
+  letter-spacing: 1.4px;
+  color: #82beff;
+}
+.intro {
+  padding: 30px 0;
+  gap: 32px;
+}
+.showcase h1 {
+  font-size: clamp(30px, 3.5vw, 44px);
+  line-height: 1.12;
+  letter-spacing: -1.4px;
+  font-weight: 650;
+}
+.showcase p {
+  margin: 6px 0 0;
+  color: #b0c1d7;
+  max-width: 76ch;
+}
+.score {
+  flex: none;
+  display: grid;
+  gap: 3px;
+  padding: 16px 22px;
+  border-radius: 16px;
+  border: 1px solid #23544e;
+  background: linear-gradient(125deg, #0f302e, #0e1f30);
+}
+.score b {
+  font-size: 30px;
+  color: #65e0b8;
+}
+.score span {
+  font-size: 14px;
+}
+.score small {
+  color: #99dbc7;
+}
+.lab,
+.block {
+  padding: 24px;
+  border: 1px solid #263e59;
+  border-radius: 20px;
+  background: #0f1b2d;
+  margin-bottom: 22px;
+}
+.scenarios,
+.sides,
+.stepbar,
+.cycle {
+  display: grid;
+  gap: 12px;
+}
+.scenarios {
+  grid-template-columns: repeat(4, 1fr);
+  background: #081321;
+  padding: 5px;
+  border-radius: 12px;
+}
+.showcase button,
+.showcase select {
+  border-radius: 8px;
+  padding: 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: #b9cbe3;
+  font:
+    600 14px "Segoe UI",
+    sans-serif;
+}
+.showcase button:hover,
+.showcase select {
+  background: #14263c;
+  border-color: #355475;
+}
+.showcase button[aria-pressed="true"] {
+  border-color: #487db5;
+  background: #19395d;
+  color: #fff;
+}
+.controls,
+.steptext,
+.showcase .caption {
+  font-size: 14px;
+  color: #a1b6d0;
+}
+.controls {
+  margin: 16px 0;
+}
+.controls select {
+  margin-left: 6px;
+  color: white;
+  padding: 7px;
+}
+.sides {
+  grid-template-columns: 1fr 1fr;
+}
+.sides article {
+  padding: 20px;
+  border-radius: 14px;
+  background: linear-gradient(115deg, #29222a, #191f2d);
+  border: 1px solid #564039;
+}
+.sides article.improved {
+  background: linear-gradient(115deg, #103335, #10252f);
+  border-color: #25635b;
+}
+.faulty .cap > * {
+  color: #ffbf80;
+}
+.improved .cap > * {
+  color: #70e4bd;
+}
+.cap b,
+.stepbar span {
+  font-size: 13px;
+  gap: 5px;
+}
+.showcase h2 {
+  font-size: clamp(19px, 2vw, 24px);
+  line-height: 1.25;
+  margin: 14px 0 7px;
+}
+.sides p,
+.lesson p {
+  font-size: 15px;
+}
+.lesson {
+  align-items: flex-start;
+  padding: 20px 6px;
+  gap: 12px;
+}
+.lesson p {
+  margin: 2px 0;
+}
+.stepbar {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.stepbar button {
+  border-color: #31465e;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.stepbar span {
+  color: #a8d9ff;
+}
+.steptext {
+  justify-content: center;
+  padding: 14px 0;
+  color: #d1e1f6;
+  text-align: center;
+}
+.steptext svg {
+  flex: none;
+}
+.showcase .caption {
+  max-width: none;
+  border-top: 1px solid #28394e;
+  padding-top: 12px;
+}
+.cycle {
+  grid-template-columns: repeat(5, 1fr);
+  margin: 20px 0;
+}
+.cycle > div {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 14px;
+  border: 1px solid #274661;
+  border-radius: 12px;
+  background: #0a1728;
+}
+.cycle span {
+  color: #b0c1d7;
+  font-size: 14px;
+}
+.pairgrid {
+  overflow: auto;
+  margin: 16px 0;
+}
+.pairgrid table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+}
+.pairgrid th,
+.pairgrid td {
+  padding: 13px 8px;
+  border-bottom: 1px solid #2b4059;
+  text-transform: capitalize;
+}
+.pairgrid thead {
+  color: #a8bdd6;
+}
+.pairgrid button {
+  border: 0;
+  cursor: pointer;
+  color: #99d1ff;
+  padding: 3px;
+  background: none;
+  text-align: left;
+}
+.pairgrid td:last-child {
+  font-weight: 700;
+}
+.showcase .pairgrid td:last-child {
+  color: #70e4bd;
+}
+.showcase footer {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #abbdd1;
+  padding: 12px;
+}
+@media (max-width: 880px) {
+  .intro {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .score {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 15px;
+  }
+  .score b {
+    font-size: 22px;
+  }
+  .cycle {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .scenarios {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .stepbar {
+    gap: 5px;
+  }
+  .stepbar button {
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 3px;
+  }
+}
+@media (max-width: 620px) {
+  .links {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .showcase header {
+    padding: 14px 0;
+  }
+  .intro {
+    padding: 18px 0;
+  }
+  .lab,
+  .block {
+    padding: 12px;
+  }
+  .sides {
+    grid-template-columns: 1fr;
+  }
+  .sides article {
+    padding: 14px;
+  }
+  .showcase .controls {
+    align-items: start;
+    flex-direction: column;
+  }
+  .controls select {
+    margin: 5px 0;
+    max-width: 100%;
+  }
+  .pairgrid table {
+    font-size: 12px;
+    table-layout: fixed;
+  }
+  .pairgrid th,
+  .pairgrid td {
+    padding: 9px 2px;
+    overflow-wrap: anywhere;
+  }
+  .pairgrid th:last-child {
+    width: 26%;
+  }
+  .pairgrid button {
+    font-size: 12px;
+  }
+  .pairgrid svg {
+    display: none;
+  }
+  .showcase footer {
+    padding: 0;
+    font-size: 12px;
+  }
+  .stepbar button {
+    font-size: 12px;
+  }
+  .cycle {
+    gap: 6px;
+  }
+  .cycle > div {
+    padding: 10px;
+  }
+  .showcase .caption {
+    font-size: 13px;
+  }
+}
