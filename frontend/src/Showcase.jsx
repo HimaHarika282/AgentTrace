@@ -161,7 +161,21 @@ function simulate(id, enabled, evidence) {
   };
 }
 
+import Judge from "./Judge";
+
 export function Demo() {
+  const [judge, set] = useState(location.hash === "#judge");
+  React.useEffect(() => {
+    function changed() {
+      set(location.hash === "#judge");
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+  return judge ? <Judge /> : <Guided />;
+}
+function Guided() {
   const [id, choose] = useState(2),
     [evidence, setEvidence] = useState("match"),
     [step, select] = useState(2);
@@ -195,6 +209,13 @@ export function Demo() {
           <p>
             Compare the same request across three agents. Select a scenario to
             see where an approved lesson changes the decision.
+          </p>
+          <a className="judgeLink" href="#judge">
+            Open live judge dashboard &rarr;
+          </a>
+          <p className="judgeHint">
+            Run the backend with read-only Hindsight recall, or explore the
+            browser simulation below.
           </p>
         </div>
         <a href="#results" className="score">

@@ -2,11 +2,20 @@
 
 **Agents that learn from each other's failures.** AgentTrace records multi-agent execution traces, investigates failure propagation with Groq, requires human validation, retains approved lessons in Hindsight, and retrieves those lessons before later agents act.
 
-[Open the interactive comparison](https://agenttrace-lya9.onrender.com/) | [Reviewer dashboard](https://agenttrace-lya9.onrender.com/dashboard/)
+[Live judge dashboard](https://agenttrace-lya9.onrender.com/demo/#judge) | [Guided comparison](https://agenttrace-lya9.onrender.com/) | [Reviewer dashboard](https://agenttrace-lya9.onrender.com/dashboard/)
 
 Two refunds can both be stopped for different reasons. In one trace, an independent safety check catches an unsafe attempt. In the next, a processor recalls an approved lesson and honors the rejection itself. AgentTrace shows which decision changed. All payments are simulated.
 
-### Try the project without signing in
+### Live judge dashboard
+
+Open **Open live judge dashboard** on the main page. No sign-in is needed. Select **Compare off / on**, leave **Ignored rejection** selected and click **Run comparison**. Switch between the two traces. Check the attempted payment, final safety check, match count and processor decision. If no applicable evidence comes back, the comparison reports that recovery is unproven.
+
+- **Single workflow** lets you toggle memory and fault injection independently. Try a synthetic delivered order with injection off, then request more than its value. Ineligible orders should remain blocked.
+- **Evaluate all four** runs eight standard simulations through the same decision logic and scoring as the reviewer evaluation. It uses at most four Hindsight reads. Results are transient.
+- **Data boundary.** Public runs use the existing bank for read-only retrieval and check the existing approval records. Only the affected role can query using server-built prompts. Public output is limited to synthetic decisions, timing, counts and predefined rule explanations. No private trace, lesson text, reviewer notes or incident IDs are returned. Judge runs skip workflow commits, Groq investigations, memory retention and saved reports. Use the private dashboard for a supervised retention demonstration.
+- **Limits.** The public service allows two simultaneous trials, 60 run requests per minute and up to 32 recall reservations per hour and 120 per day. These limits are shared per server process, reset on restart and multiply with replicas. They are not a hard billing cap. Set `JUDGE_LIVE_RECALL=false` to disable judge recall without changing reviewer access. Live calls can use provider quota. The static comparison remains available independently.
+
+### Guided comparison without signing in
 
 The combined deployment opens the public comparison at `/demo/` when you visit `/`. Start with **Ignored rejection**. Both runs prevent payment. Without applicable memory the processor attempts to continue and the independent safety check intervenes. With a matching lesson the processor respects the rejection.
 
@@ -14,7 +23,7 @@ The combined deployment opens the public comparison at `/demo/` when you visit `
 2. Change **Recalled evidence** to **Unrelated lesson** or **No lesson**. The fault should persist. Switch back to **Matching lesson** to see the expected correction.
 3. Open **Results** for the recorded, sanitized summary of hosted evaluation #3. **How it learns** shows detection, review, retention, recall and application.
 
-The public exercise runs deterministic rules in the browser using illustrative lessons. Its controls cannot query Hindsight, spend provider quota, create workflows or change the recorded results. The results are a fixed summary of a real paired run. For a live provider demonstration, a team member signs in privately at `/dashboard/` and presents Evaluation. Do not share the admin password with visitors.
+The guided exercise runs deterministic rules in the browser using illustrative lessons. Its controls cannot query Hindsight, spend provider quota, create workflows or change the recorded results. The results are a fixed summary of a real paired run. For a live provider demonstration, a team member signs in privately at `/dashboard/` and presents Evaluation. Do not share the admin password with visitors.
 
 ### Showing live evidence to judges
 
@@ -107,6 +116,7 @@ The tests do not require API credentials. Hindsight/Groq integration is tested m
 
 ## 6. API
 - `GET /health`
+- `GET /judge/catalog` and `POST /judge/run` (public synthetic cases only)
 - `GET /api/dashboard/stats`
 - `GET /api/catalog`
 - `GET /api/history-check` (private inventory download)
@@ -189,13 +199,13 @@ Run `.\OPEN_BAND.ps1 -Report "$HOME\Downloads\AgentTrace-Band.md"` from the proj
 
 ### Reviewer access on Render
 
-Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. The root redirect, interactive comparison and its assets are public. Reviewer routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
+Render sets RENDER=true. The hosted service keeps GET /health open for monitoring. The root redirect, interactive comparison, judge catalog and restricted judge run endpoint are public. Reviewer routes return 503 until AGENTTRACE_PASSWORD is set to a strong, randomly generated ASCII password of at least 16 characters. In Render, open Environment and add this variable using Generate or a password manager. Save and deploy. Visit /dashboard/ over HTTPS and sign in as reviewer with the generated password. Use a private window and close it after the session because browsers cache HTTP Basic credentials. Rotate the password after judging.
 
 Only trusted reviewers should have this password. It grants full review and cloud API usage. Verify anonymous access returns 401 before adding provider secrets. Use the same origin for the UI and API, and send Content-Type application/json for all POST requests, including evaluation. Local development remains unchanged when AGENTTRACE_PASSWORD and RENDER are unset. A free instance has temporary SQLite storage and a redeploy can clear its hosted records.
 
 ## Exploring the review dashboard
 
-The public comparison uses only bundled scenario summaries. The signed-in dashboard shows the latest paired result, approved lessons, workflow outcomes and active simulation controls. Admin tools contains the workflow inventory, selected evaluation exports and operational counts. The existing reviewer account retains all private permissions.
+The guided comparison uses bundled scenario summaries. The judge dashboard uses live backend decisions. The signed-in dashboard shows the latest paired result, approved lessons, workflow outcomes and active simulation controls. Admin tools contains the workflow inventory, selected evaluation exports and operational counts. The existing reviewer account retains all private permissions.
 
 - In Overview, enable the synthetic catalog to select one of 80 customers and 400 orders. Turn off failure injection to isolate eligibility checks. Try a partial refund, then a different requester. Amounts are whole INR. No payment is sent.
 - Select a workflow step to inspect input, output, matching and timing. Older traces keep their original evidence. Corrections require an active fault and a retained approval for the relevant scenario and role. Legacy summaries without incident IDs use specific text patterns and cannot prove exact incident attribution.

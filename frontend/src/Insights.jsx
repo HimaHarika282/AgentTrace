@@ -99,8 +99,8 @@ export function Picker({ data, set, ticket }) {
     </section>
   );
 }
-export function Graph({ rows }) {
-  const [index, select] = useState(0);
+export function Graph({ rows, initial = 0 }) {
+  const [index, select] = useState(initial);
   const x = rows[index];
   if (!x) return null;
   const info = x.output.decision_context;
@@ -160,8 +160,9 @@ export function Graph({ rows }) {
               )}
             </p>
             <p>
-              {info.retrieved} retrieved / {x.recalled_lessons?.length || 0}{" "}
-              matched / {info.elapsed_ms} ms
+              {info.retrieved} retrieved /{" "}
+              {x.matched ?? x.recalled_lessons?.length ?? 0} matched /{" "}
+              {info.elapsed_ms} ms
             </p>
             {info.reason} {info.source_ids?.join(", ")}
           </>

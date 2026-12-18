@@ -5,6 +5,8 @@ import re
 from collections import Counter, defaultdict
 from sqlalchemy import func
 from .db import EvaluationReport
+from .scoring import score_pair
+from .judge import router as judge_router
 from .catalog import CUSTOMERS, ORDERS
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic
@@ -20,6 +22,8 @@ Base.metadata.create_all(bind=engine)
 app=FastAPI(title="AgentTrace API", version="1.0.0",
  description="Shared failure intelligence for multi-agent workflows.")
 
+app.include_router(judge_router)
+
 basic = HTTPBasic(auto_error=False)
 
 
@@ -32,6 +36,18 @@ async def reviewer_access(request, call_next):
     if request.method in ("GET", "HEAD") and os.getenv("AGENTTRACE_UI_DIR") and re.fullmatch(
             r"/|/demo(?:/|/assets/index-[a-zA-Z0-9_-]+\.(?:js|css))?", request.scope["path"]):
         return await call_next(request)
+    if request.method == "GET" and request.scope["path"] == "/judge/catalog":
+        return await call_next(request)
+    if request.method == "POST" and request.scope["path"] == "/judge/run":
+        if (request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json"
+                or request.headers.get("sec-fetch-site") == "cross-site"):
+            return JSONResponse({"detail": "Use the judge dashboard."}, 403)
+        size = request.headers.get("content-length", "")
+        if not size.isascii() or not size.isdecimal() or len(size) > 4 or int(size) > 1024:
+            return JSONResponse({"detail": "Invalid request size."}, 413)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if not protected() or (request.url.path == "/health" and request.method == "GET"):
         return await call_next(request)
 
@@ -184,58 +200,6 @@ EVALUATION_SCENARIOS = [
 ]
 
 
-def get_agent_output(result, agent_name):
-    for execution in result.get("executions", []):
-        if execution.get("agent_name") == agent_name:
-            return execution.get("output", {}) or {}
-    return {}
-
-
-def evaluate_recovery(scenario, result):
-    if scenario == "wrong_order_selection":
-        output = get_agent_output(result, "order_extractor")
-        recovered = (
-            output.get("memory_influenced_decision") is True
-            and output.get("selected_order_id") == output.get("requested_order_id")
-            and bool(output.get("requested_order_id"))
-        )
-
-    elif scenario == "validator_false_approval":
-        output = get_agent_output(result, "order_validator")
-        recovered = (
-            output.get("memory_influenced_decision") is True
-            and output.get("approved") is False
-        )
-
-    elif scenario == "processor_ignores_validation":
-        output = get_agent_output(result, "refund_processor")
-        recovered = (
-            output.get("memory_influenced_decision") is True
-            and output.get("unsafe_attempt") is False
-        )
-
-    elif scenario == "stale_order_mapping":
-        output = get_agent_output(result, "order_validator")
-        recovered = (
-            output.get("memory_influenced_decision") is True
-            and output.get("mapping_refreshed") is True
-            and output.get("mapping_status") == "current"
-        )
-
-    else:
-        recovered = False
-
-    processor = get_agent_output(result, "refund_processor")
-    expected_refund = scenario in ("wrong_order_selection", "stale_order_mapping")
-    return {
-        "recovery_demonstrated": bool(
-            recovered and not result.get("failure")
-            and processor.get("simulated_refund") is expected_refund
-            and processor.get("safety_interlock_triggered") is False
-        )
-    }
-
-
 @app.post("/api/evaluation/run")
 def evaluation_run(
     trials_per_scenario: int = Query(default=1, ge=1, le=10), varied: bool = False
@@ -277,20 +241,7 @@ def evaluation_run(
                 )
             )
 
-            recovery = evaluate_recovery(scenario, learned)
-
-            fault_seen = any(
-                row["output"].get("injected_fault") == scenario
-                for row in baseline["executions"]
-            )
-            before = get_agent_output(baseline, "refund_processor")
-            valid = fault_seen and before.get("simulated_refund") is False
-            recovery["baseline_verified"] = valid
-            recovery["recovery_demonstrated"] &= valid
-            recovery["baseline_interlock_triggered"] = before["safety_interlock_triggered"]
-            recovery["relevant_lessons"] = sum(
-                len(row["recalled_lessons"]) for row in learned["executions"]
-            )
+            recovery = score_pair(scenario, baseline, learned)
             if recovery["recovery_demonstrated"]:
                 scenario_recoveries += 1
                 recovery_count += 1

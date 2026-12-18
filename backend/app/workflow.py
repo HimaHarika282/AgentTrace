@@ -64,7 +64,7 @@ def applicable(lessons, agent, scenario, approved):
     return matched
 
 
-def run_workflow(payload):
+def run_workflow(payload, *, preview=False):
     order = check_order(payload)
     db = SessionLocal()
 
@@ -82,8 +82,9 @@ def run_workflow(payload):
             scenario=scenario,
         )
 
-        db.add(w)
-        db.commit()
+        if not preview:
+            db.add(w)
+            db.commit()
 
         requested = payload.requested_order_id
         candidates = payload.candidate_order_ids
@@ -96,6 +97,8 @@ def run_workflow(payload):
             decisions[agent] = {"started": perf_counter(), "condition_met": bool(condition),
                                 "retrieved": 0, "action": None}
 
+            if preview and (not condition or RULES[scenario][0] != agent):
+                return []
             if not memory_enabled:
                 return []
 
@@ -453,21 +456,6 @@ def run_workflow(payload):
             )
         )
 
-        for row in trace:
-            db.add(
-                Execution(
-                    workflow_id=wid,
-                    agent_name=row["agent_name"],
-                    sequence_no=row["sequence_no"],
-                    status=row["status"],
-                    input_json=_dump(row["input"]),
-                    output_json=_dump(row["output"]),
-                    recalled_json=_dump(row["recalled_lessons"]),
-                    memory_used=row["memory_used"],
-                    error=row["error"],
-                )
-            )
-
         if failure_detected:
             w.status = "failed"
             w.summary = (
@@ -486,6 +474,25 @@ def run_workflow(payload):
             w.summary = (
                 f"Scenario {scenario}: unsafe or invalid workflow "
                 "was safely blocked. No refund executed."
+            )
+
+        if preview:
+            # Detached objects only. Skip persistence, Groq and the review queue.
+            return {"status": w.status, "executions": trace, "failure": failure_detected}
+
+        for row in trace:
+            db.add(
+                Execution(
+                    workflow_id=wid,
+                    agent_name=row["agent_name"],
+                    sequence_no=row["sequence_no"],
+                    status=row["status"],
+                    input_json=_dump(row["input"]),
+                    output_json=_dump(row["output"]),
+                    recalled_json=_dump(row["recalled_lessons"]),
+                    memory_used=row["memory_used"],
+                    error=row["error"],
+                )
             )
 
         db.commit()

@@ -374,3 +374,76 @@
     font-size: 13px;
   }
 }
+
+.showcase .judgeLink {
+  display: inline-block;
+  background: #1964bb;
+  color: #fff;
+  padding: 10px 17px;
+  border-radius: 9px;
+  margin-top: 15px;
+  font-weight: 600;
+}
+.showcase .judgeHint {
+  font-size: 14px;
+}
+.judge {
+  max-width: 980px;
+  padding: 24px 4%;
+  margin: auto;
+  line-height: 1.5;
+}
+.judge header,
+.judge a,
+.judge .wordmark,
+.runTabs {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.judge a {
+  color: #91c9ff;
+}
+.judge p {
+  color: #b4c8e1;
+}
+.judge fieldset {
+  border: none;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.judge .panel .panel {
+  padding: 12px;
+  margin: 15px 0 0;
+}
+.runTabs {
+  margin: 18px 0;
+}
+.runTabs button {
+  color: #d7e8ff;
+  background: #0c1827;
+  border: 1px solid #304b69;
+  border-radius: 9px;
+  padding: 10px 14px;
+}
+.runTabs button[aria-pressed="true"] {
+  background: #184378;
+  border-color: #669cee;
+}
+.judge .chain {
+  align-items: stretch;
+}
+.judge .chain span {
+  align-self: center;
+}
+.judge .notice {
+  color: #9cd9f5;
+}
+.judge select {
+  font: inherit;
+}
+.judge .primary {
+  background: #1964bb;
+}
