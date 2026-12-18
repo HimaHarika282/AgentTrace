@@ -62,6 +62,123 @@ function bandReport(report) {
     ]),
   ].join("\n");
 }
+function Review({ failure, busy, ready, submit }) {
+  const [choice, choose] = useState(null);
+  const [note, write] = useState("");
+  const [error, warn] = useState("");
+  const [saving, save] = useState(false);
+  if (failure.validation_status !== "pending")
+    return (
+      <p role="status">
+        {failure.hindsight_retained
+          ? "Approved and retained in Hindsight."
+          : failure.validation_status === "rejected"
+            ? "Rejected. No lesson retained."
+            : failure.validation_status}
+      </p>
+    );
+  if (choice === null)
+    return (
+      <>
+        <div className="actions">
+          <button
+            disabled={busy || !ready}
+            className="primary"
+            onClick={() => choose(true)}
+          >
+            Approve and retain
+          </button>
+          <button
+            disabled={busy}
+            className="secondary"
+            onClick={() => choose(false)}
+          >
+            Reject
+          </button>
+        </div>
+        {!ready && <p>Approval requires a connection to Hindsight.</p>}
+      </>
+    );
+  const length = note.trim().length;
+  return (
+    <form
+      className="evidence"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (busy || saving || length < 5 || length > 1000 || (choice && !ready))
+          return;
+        save(true);
+        warn("");
+        try {
+          await submit(failure.failure_id, choice, note.trim());
+        } catch (err) {
+          warn(err.message);
+        } finally {
+          save(false);
+        }
+      }}
+    >
+      <b>
+        {choice
+          ? "Review before saving to Hindsight"
+          : "Review before rejecting"}
+      </b>
+      <p>{failure.corrective_lesson}</p>
+      <label>
+        Reviewer note
+        <textarea
+          autoFocus
+          required
+          disabled={saving}
+          rows={3}
+          maxLength={1000}
+          value={note}
+          onChange={(e) => write(e.target.value)}
+          placeholder={
+            choice
+              ? "Why is this lesson correct?"
+              : "Why should this lesson be rejected?"
+          }
+        />
+      </label>
+      <p>
+        {length} / 1000 characters. Enter at least 5.{" "}
+        {choice
+          ? "Confirming saves the lesson and note to shared memory."
+          : "Rejecting does not save a lesson to Hindsight."}
+      </p>
+      {error && <p role="alert">{error}</p>}
+      {saving && (
+        <p role="status">
+          {choice ? "Saving to Hindsight..." : "Saving decision..."}
+        </p>
+      )}
+      <div className="actions">
+        <button
+          className="primary"
+          disabled={
+            busy || saving || length < 5 || length > 1000 || (choice && !ready)
+          }
+        >
+          {choice ? "Confirm and retain" : "Confirm rejection"}
+        </button>
+        <button
+          className="secondary"
+          type="button"
+          disabled={saving}
+          onClick={() => {
+            choose(null);
+            write("");
+            warn("");
+          }}
+        >
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
 function App() {
   const [catalog, C] = useState(null),
     [ticket, K] = useState(null),
@@ -195,35 +312,17 @@ function App() {
       MSG(x.message);
     }
   }
-  async function approve(id, approved) {
-    const note = window
-      .prompt(
-        approved
-          ? "Why should this lesson be retained?"
-          : "Why reject this lesson?",
-      )
-      ?.trim();
-    if (!note) return;
-    if (note.length < 5 || note.length > 1000) {
-      MSG("Enter 5 to 1000 characters.");
-      return;
-    }
+  async function approve(id, approved, note) {
     B(true);
+    MSG("");
     try {
-      await req(`/api/failures/${id}/approve`, {
+      const { failure } = await req(`/api/failures/${id}/approve`, {
         method: "POST",
         body: JSON.stringify({ approved, reviewer_note: note }),
       });
+      D((old) => (old?.failure?.failure_id === id ? { ...old, failure } : old));
+      Q((old) => old.map((item) => (item.failure_id === id ? failure : item)));
       await refresh();
-      if (detail?.failure?.failure_id === id)
-        await openFlow(detail.workflow.workflow_id);
-      MSG(
-        approved
-          ? "Lesson approved and retained in Hindsight."
-          : "Failure lesson rejected.",
-      );
-    } catch (x) {
-      MSG("Approval failed: " + x.message);
     } finally {
       B(false);
     }
@@ -487,37 +586,23 @@ function App() {
                       / {detail.failure.validation_status} /{" "}
                       {detail.failure.reviewer_note}
                     </p>
-                    {detail.failure.validation_status === "pending" && (
-                      <div className="actions">
-                        <button
-                          disabled={busy || !memory.initialized}
-                          className="primary"
-                          onClick={() =>
-                            approve(detail.failure.failure_id, true)
-                          }
-                        >
-                          Approve and retain
-                        </button>
-                        <button
-                          disabled={busy}
-                          className="secondary"
-                          onClick={() =>
-                            approve(detail.failure.failure_id, false)
-                          }
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    )}
+                    <Review
+                      key={detail.failure.failure_id}
+                      failure={detail.failure}
+                      busy={busy}
+                      ready={memory.initialized}
+                      submit={approve}
+                    />
                     <p>
                       <b>Origin:</b> {detail.failure.origin_agent}
                     </p>
                     <p>
                       <b>Root cause:</b> {detail.failure.root_cause}
                     </p>
-                    <p>
-                      <b>Evidence:</b> {detail.failure.evidence}
-                    </p>
+                    <details>
+                      <summary>Investigation evidence</summary>
+                      <pre>{detail.failure.evidence}</pre>
+                    </details>
                     <p>
                       <b>Corrective lesson:</b>{" "}
                       {detail.failure.corrective_lesson}
@@ -595,24 +680,13 @@ function App() {
                   Hindsight retained: {String(f.hindsight_retained)} · Groq
                   investigator: {f.groq_used ? "used" : "fallback"}
                 </small>
-                {f.validation_status === "pending" && (
-                  <div className="actions">
-                    <button
-                      className="primary"
-                      disabled={busy || !memory.initialized}
-                      onClick={() => approve(f.failure_id, true)}
-                    >
-                      Approve & retain in Hindsight
-                    </button>
-                    <button
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => approve(f.failure_id, false)}
-                    >
-                      Reject
-                    </button>
-                  </div>
-                )}
+                <Review
+                  key={f.failure_id}
+                  failure={f}
+                  busy={busy}
+                  ready={memory.initialized}
+                  submit={approve}
+                />
               </div>
             ))}
           </section>

@@ -19,3 +19,6 @@ button.agent:hover,button.agent[aria-pressed=true]{border-color:#65afff;backgrou
 .panel select,.panel input[type=number]{max-width:100%;background:#0c1827;color:#e7eef9;border:1px solid #31445c;border-radius:7px;padding:8px}
 .actions label,.columns>*{min-width:0}
 @media(max-width:850px){.chain{flex-direction:column;gap:4px}.chain span{transform:rotate(90deg)}.run label{white-space:normal;max-width:100%}}
+
+form.evidence textarea{display:block;width:100%;margin-top:8px;resize:vertical;border-radius:8px;padding:12px;background:#07111e;color:#edf5ff;border:1px solid #5182b5;font:inherit}
+form.evidence p[role=alert]{color:#ffbe94}
