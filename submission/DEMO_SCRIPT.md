@@ -9,7 +9,7 @@ Multi-agent workflows can propagate an early mistake. AgentTrace records the exe
 Run the refund workflow with memory OFF and failure injection ON. Show the wrong order selected, the validator's rejection, and the processor blocked. Open the trace to show the evidence.
 
 **0:55–1:30 — Investigate and validate**
-Explain that The trace identifies the origin and affected agents. Show whether Groq or the fallback supplied the explanation and proposed lesson. A human checks the trace and approves. Show the approval event and Hindsight retain.
+Explain that the trace identifies the origin and affected agents. Show whether Groq or the fallback supplied the explanation and proposed lesson. A human checks the trace and approves. Show the approval event and Hindsight retain.
 
 **1:30–2:15 — Learn across runs**
 Run a new workflow with memory ON. Show Hindsight recall in each agent's input and show the corrected extraction/validation behavior. Point out that the hard safety gate remains independent of memory.

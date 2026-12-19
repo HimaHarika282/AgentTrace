@@ -6,6 +6,8 @@
 
 Two refunds can both be stopped for different reasons. In one trace, an independent safety check catches an unsafe attempt. In the next, a processor recalls an approved lesson and honors the rejection itself. AgentTrace shows which decision changed. All payments are simulated.
 
+[Read the technical walkthrough on DEV](https://dev.to/harika_m/how-hindsight-changed-a-refund-that-never-happened-6h6) · [System architecture](docs/ARCHITECTURE.md)
+
 ### Live judge dashboard
 
 Open **Open live judge dashboard** on the main page. No sign-in is needed. Select **Compare off / on**, leave **Ignored rejection** selected and click **Run comparison**. Switch between the two traces. Check the attempted payment, final safety check, match count and processor decision. If no applicable evidence comes back, the comparison reports that recovery is unproven.
@@ -97,7 +99,10 @@ npm run dev
 ```
 Open `http://localhost:5173`.
 
-## 4. Recommended demo sequence
+## 4. Reviewer demonstration in a test environment
+
+Use a separate test database and Hindsight bank for this exercise. It creates persistent workflows and stores an approved lesson. For read-only memory comparisons, use the [public judge dashboard](https://agenttrace-lya9.onrender.com/demo/#judge).
+
 1. In Overview, run workflow with **Inject failure ON, wrong order selection** and **Shared memory OFF**. The extractor deliberately selects the wrong candidate; validator must reject it; processor must not run a refund.
 2. Open the failure in the queue, inspect trace evidence, and approve the proposed lesson. Approval retains the lesson in Hindsight.
 3. Run a fresh workflow with **Inject failure ON, wrong order selection** and **Shared memory ON**. Agents recall the validated lesson; the extractor/validator enforce the guard and the processor remains blocked if any mismatch exists.
@@ -159,16 +164,18 @@ Build the combined image with `docker build -t agenttrace .`. Serve it on port 8
 
 For local Docker with SQLite, keep `sqlite:////data/agenttrace.db`, use one replica and mount a persistent volume writable by UID 10001 at /data. An empty volume starts separate history. The image excludes databases and environment files.
 
-## 7. Judging and honesty checklist
-- [ ] Hindsight Cloud connection works with your key.
-- [ ] Groq investigation response is visible in failure details.
-- [ ] Retain and recall are shown from the actual Hindsight bank.
-- [ ] Band AI desktop app used as required by the event.
-- [ ] GitHub repository is public and contains no secrets.
-- [ ] Demo video is public, 2–5 minutes, and demonstrates retain + recall.
-- [ ] Each team member publishes their own 800–1,500 word technical article and social post.
-- [ ] Article and social post do not mention the hackathon, per the supplied content guide.
-- [ ] No unmeasured benchmark claims.
+## 7. Recorded evaluation
+
+Hosted evaluation #3 used one memory-off and one memory-on run for each scenario. All four baseline runs failed. With memory enabled, two simulated refunds completed and two unsafe requests stopped safely.
+
+| Injected failure | Outcome with memory | What to check |
+| --- | --- | --- |
+| Wrong order selection | Completed | The extractor selected the requested order. |
+| Validator false approval | Blocked safely | The validator rejected the mismatch. |
+| Processor ignores validation | Blocked safely | The processor respected the rejection without attempting payment. |
+| Stale order mapping | Completed | The validator used the current mapping. |
+
+The guided demo shows this saved result. A new live comparison can differ if recall is unavailable or no approved lesson matches. Four controlled pairs demonstrate the decision logic and cannot establish a production success rate.
 
 ## Architecture
 ```mermaid
