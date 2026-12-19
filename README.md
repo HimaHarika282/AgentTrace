@@ -6,7 +6,7 @@
 
 Two refunds can both be stopped for different reasons. In one trace, an independent safety check catches an unsafe attempt. In the next, a processor recalls an approved lesson and honors the rejection itself. AgentTrace shows which decision changed. All payments are simulated.
 
-[Read the technical walkthrough on DEV](https://dev.to/harika_m/how-hindsight-changed-a-refund-that-never-happened-6h6) · [System architecture](docs/ARCHITECTURE.md)
+[Team articles and LinkedIn posts](#team-publications-and-contributions) · [System architecture](docs/ARCHITECTURE.md)
 
 ### Live judge dashboard
 
@@ -38,6 +38,15 @@ Overview groups each workflow once by its stored status. Completed, Blocked safe
 Admin tools shows processor blocks across the entire database. Evaluation compares the recorded outcomes of each pair with memory off and on. A failed workflow can include a blocked processor step. The recovery percentage belongs to the selected paired report. In one hosted standard evaluation, report #3 recovered all four controlled cases across eight simulations. This small test does not measure accuracy on unseen orders.
 
 To check historical runs, choose **Download workflow inventory (private)** in Admin tools. It includes every workflow ID, status and recorded step count, even beyond the latest 100 shown in the workflow list. A finished three-agent run normally has three steps. Compare the inventory with a trusted earlier export and keep both private.
+
+## Team Publications and Contributions
+
+| Team member | Technical article on DEV | LinkedIn |
+| --- | --- | --- |
+| Harika | [How Hindsight Changed a Refund That Never Happened](https://dev.to/harika_m/how-hindsight-changed-a-refund-that-never-happened-6h6) | [View post](https://www.linkedin.com/feed/update/urn:li:activity:7539965467034148864/) |
+| Pradhyumna | [Why Only One of Ten Hindsight Results Changed a Decision](https://dev.to/prad_2007/why-only-one-of-ten-hindsight-results-changed-a-decision-1kbp) | [View post](https://www.linkedin.com/posts/gopisettipradhyumna_aiagents-hindsight-agentmemory-share-7539969186240851968-wpQ7/) |
+| Siri Sahasra | [Restoring Hindsight Recall Across FastAPI Threads](https://dev.to/siri_sahasra/restoring-hindsight-recall-across-fastapi-threads-2oke) | [View post](https://www.linkedin.com/posts/siri-sahasra-gujjula-2a8a60321_fastapi-hindsight-aiagents-share-7539970317893652480-P9OU/) |
+| Subhadra | [How to Score Safe Refusals With Hindsight](https://dev.to/subhadra_chandana/how-to-score-safe-refusals-with-hindsight-13lk) | [View post](https://www.linkedin.com/posts/subhadra-chandana-38a239320_aiagents-hindsight-agentmemory-share-7539992562036604928-JhgY/) |
 
 ## What is implemented
 - Three-stage refund workflow: Order Extractor → Order Validator → Refund Processor.
